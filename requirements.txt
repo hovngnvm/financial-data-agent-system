@@ -1,4 +1,4 @@
---extra-index-url https://vnstocks.com/api/simple
+--extra-index-url https://vnstocks.com/api/packages
 langgraph>=0.2.0
 langgraph-checkpoint>=2.0.0
 langgraph-checkpoint-redis>=0.0.1
