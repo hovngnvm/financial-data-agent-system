@@ -11,7 +11,7 @@ LOG_BACKUP_COUNT: int = 5
 
 
 def get_logger(name: str = __name__, level: int = logging.INFO, log_dir: Path | None = None) -> logging.Logger:
-    """Returns a configured Python logger instance with standard stream and rotating file handlers."""
+    """Return a logger with stdout and rotating file handlers."""
     logger = logging.getLogger(name)
     logger.setLevel(level)
     

@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
-# Project root directory for consistent cross-platform absolute path resolutions
+# Project root directory
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
@@ -87,14 +87,14 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-# Auto-bootstrap runtime directories
+# Create runtime directories
 (PROJECT_ROOT / "data" / "exports").mkdir(parents=True, exist_ok=True)
 (PROJECT_ROOT / "logs").mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache()
 def get_settings() -> Settings:
-    """Returns singleton Settings instance cached in memory."""
+    """Return the cached Settings instance."""
     return Settings()
 
 

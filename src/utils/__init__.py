@@ -1,6 +1,4 @@
-"""
-Centralized Utilities Package for Financial Data Agent System.
-"""
+"""Shared utility helpers for FinAgent."""
 from src.utils.logger import get_logger
 from src.utils.chunking import preserve_markdown_tables, advanced_parent_child_chunker
 
