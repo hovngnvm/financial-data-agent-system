@@ -1,12 +1,49 @@
-__pycache__
-*.db
-*.pyc
-*.csv
+# Environment
 .env
-qdrant_storage
+.env.*
+.env.local
+.env.*.local
+!.env.example
+
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
 venv/
+env/
+ENV/
+
+# Testing, Cache & Logs
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+.cache/
 *.log
-AGENTS.md
-.agents/
-docs/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Docs & Knowledge Graph
+docs/*
+!docs/images/
 .diagram-design
+graphify-out/
+AGENTS.md
+
+# Project-Specific
+qdrant_storage
+*.db
+*.csv
+.agents/
