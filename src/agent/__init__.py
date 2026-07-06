@@ -1,3 +1,1 @@
-"""
-FinAgent Multi-Agent Subsystem Package.
-"""
+"""FinAgent agent workflow package."""

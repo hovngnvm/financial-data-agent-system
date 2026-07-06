@@ -40,15 +40,15 @@ def _query_ticker_data(ticker: str, columns: str, limit: int) -> tuple[list[dict
         return [], str(e)
 
 def tool_get_ticker_prices(ticker: str, limit: int = DEFAULT_PRICES_LIMIT) -> tuple[list[dict[str, Any]], str | None]:
-    """Semantic Layer Tool: Safely retrieves price history (timestamp, price, volume) for a specific symbol from ClickHouse."""
+    """Return recent price and volume rows for a ticker from ClickHouse."""
     return _query_ticker_data(ticker, "timestamp, symbol, price, volume", limit)
 
 def tool_get_ticker_indicators(ticker: str, limit: int = DEFAULT_PRICES_LIMIT) -> tuple[list[dict[str, Any]], str | None]:
-    """Semantic Layer Tool: Safely retrieves technical indicators (SMA_5, SMA_20, RSI, MACD, MACD_Signal) for a specific symbol from ClickHouse."""
+    """Return recent price, volume, and technical indicators for a ticker from ClickHouse."""
     return _query_ticker_data(ticker, "timestamp, symbol, price, volume, SMA_5, SMA_20, RSI, MACD, MACD_Signal", limit)
 
 def tool_semantic_rag_search(processed_query: str) -> tuple[str, str | None]:
-    """Performs hybrid dense-sparse vector search and cross-encoder reranking on Qdrant knowledge base."""
+    """Search Qdrant with dense and sparse vectors, then rerank results with a cross-encoder."""
     try:
         dense_vector = vector_db_manager.get_embedding_model().encode(processed_query).tolist()
         sparse_vector = vector_db_manager.text_to_sparse_vector(processed_query)
@@ -126,13 +126,14 @@ def tool_generate_market_chart(
     prefetched_data: list[dict[str, Any]] | None = None
 ) -> str:
     """
-    Dynamic Financial Chart Generator: Renders multi-panel technical analysis charts.
-    Supported chart_type:
-    - 'price_sma': Price trend with 5-period & 20-period Moving Averages
-    - 'rsi': Price chart + Relative Strength Index oscillator (30/70 thresholds)
-    - 'macd': Price chart + MACD & Signal Line + Histogram momentum
-    - 'volume': Price chart + Trading Volume bars
-    - 'comprehensive': 2-panel professional view with Price, SMAs, Volume, and RSI
+    Render a technical analysis chart to an image file.
+
+    Supported chart_type values:
+    - 'price_sma': Price with 5-period and 20-period moving averages
+    - 'rsi': Price and RSI oscillator (30/70 thresholds)
+    - 'macd': Price with MACD, signal line, and histogram
+    - 'volume': Price and trading volume bars
+    - 'comprehensive': Two-panel chart with price, SMAs, and RSI (or volume)
     """
     if not ticker or ticker in ["UNKNOWN", "NONE"]:
         return "No valid ticker specified for chart generation."
@@ -233,7 +234,7 @@ def tool_generate_market_chart(
             plt.close(fig)
 
 def tool_calculate_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    """Data Engineering Module: Computes technical indicators over a sliding window."""
+    """Compute SMA, RSI, and MACD indicators per symbol."""
     if df.empty: 
         return df
         

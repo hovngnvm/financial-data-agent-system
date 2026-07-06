@@ -31,7 +31,7 @@ FINANCIAL_RSS_FEEDS: list[str] = [
 ]
 
 async def get_producer() -> AIOKafkaProducer:
-    """Initializes and connects an asynchronous Kafka Producer."""
+    """Create and start an async Kafka producer."""
     producer = AIOKafkaProducer(
         bootstrap_servers=settings.kafka_broker,
         value_serializer=lambda v: json.dumps(v).encode('utf-8')
@@ -40,7 +40,7 @@ async def get_producer() -> AIOKafkaProducer:
     return producer
 
 async def stream_binance_websocket(producer: AIOKafkaProducer) -> None:
-    """Connects directly to the Binance trade stream via WebSockets."""
+    """Read live trades from the Binance WebSocket stream."""
     logger.info("Opening live WebSocket connection to Binance Trade Stream...")
     
     while True:
@@ -71,7 +71,7 @@ async def stream_binance_websocket(producer: AIOKafkaProducer) -> None:
             await asyncio.sleep(RETRY_BACKOFF_SECONDS)
 
 async def stream_vnstock_polling(producer: AIOKafkaProducer) -> None:
-    """Polls real-time price boards for selected stocks using vnstock Quote API with safe rate-limiting."""
+    """Poll stock price updates from the vnstock Quote API with rate-limit backoff."""
     logger.info("Initializing REST API Polling stream via vnstock...")
     
     if setup_api_key and settings.vnstock_api_key:
@@ -109,7 +109,7 @@ async def stream_vnstock_polling(producer: AIOKafkaProducer) -> None:
             await asyncio.sleep(VNSTOCK_RATE_LIMIT_BACKOFF_SECONDS)
 
 async def stream_rss_news_feeds(producer: AIOKafkaProducer) -> None:
-    """Scrapes financial news stories from macro feeds."""
+    """Poll financial news entries from the configured RSS feeds."""
     logger.info("Starting live listener for financial RSS feeds...")
     
     seen_guids: dict[str, bool] = {}
