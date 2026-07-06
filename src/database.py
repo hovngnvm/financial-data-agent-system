@@ -15,7 +15,7 @@ COLUMN_MAPPING: dict[str, str] = {
 logger = get_logger(__name__)
 
 class DatabaseManager:
-    """Manages ClickHouse database connections, table migrations, and bulk DataFrame ingestion."""
+    """ClickHouse client wrapper for schema setup and DataFrame writes."""
 
     def __init__(self) -> None:
         self.host = settings.db_host
@@ -27,7 +27,7 @@ class DatabaseManager:
 
     @property
     def client(self) -> Any:
-        """Lazy-loaded ClickHouse Connect Client."""
+        """Return the ClickHouse client, creating it on first access."""
         if self._client is None:
             self._client = clickhouse_connect.get_client(
                 host=self.host,
@@ -39,7 +39,7 @@ class DatabaseManager:
         return self._client
 
     def init_db(self) -> None:
-        """Initializes database and tables in ClickHouse using ReplacingMergeTree."""
+        """Create the ClickHouse database and prices table if they do not exist."""
         try:
             with clickhouse_connect.get_client(
                 host=self.host,
@@ -69,7 +69,7 @@ class DatabaseManager:
         logger.info(f"ClickHouse database schema successfully initialized at {self.host}:{self.port}")
 
     def ingest_df(self, dataframe: pd.DataFrame, table_name: str = "prices", mode: str = "append") -> None:
-        """Ingests a Pandas DataFrame into the ClickHouse database."""
+        """Write a DataFrame to a ClickHouse table."""
         if dataframe is None or dataframe.empty:
             return
         dataframe = dataframe.copy()

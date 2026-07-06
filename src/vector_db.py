@@ -14,7 +14,7 @@ DEFAULT_EMBEDDING_BATCH_SIZE: int = 32
 logger = get_logger(__name__)
 
 class VectorDBManager:
-    """Manages Qdrant vector database operations, hybrid dense-sparse indexing, and batch ingestion."""
+    """Qdrant client wrapper for hybrid vector setup and chunk writes."""
 
     def __init__(self) -> None:
         self.client = QdrantClient(
@@ -25,19 +25,19 @@ class VectorDBManager:
         self._reranking_model: CrossEncoder | None = None
 
     def get_embedding_model(self) -> SentenceTransformer:
-        """Lazy-loaded dense embedding model."""
+        """Return the dense embedding model, loading it on first use."""
         if self._embedding_model is None:
             self._embedding_model = SentenceTransformer(settings.embedding_model_name)
         return self._embedding_model
 
     def get_reranking_model(self) -> CrossEncoder:
-        """Lazy-loaded cross-encoder reranking model."""
+        """Return the cross-encoder reranker, loading it on first use."""
         if self._reranking_model is None:
             self._reranking_model = CrossEncoder(settings.rerank_model_name)
         return self._reranking_model
 
     def init_db(self) -> None:
-        """Initializes a collection supporting Hybrid Search (Dense + Sparse/BM25) in Qdrant."""
+        """Create the Qdrant collection with dense and sparse vector configs if missing."""
         collections = self.client.get_collections().collections
         exists = any(c.name == self.collection_name for c in collections)
         
@@ -51,7 +51,7 @@ class VectorDBManager:
                 sparse_vectors_config={
                     "text-sparse": SparseVectorParams(
                         index=SparseIndexParams(
-                            on_disk=True  # Optimize RAM usage by storing HNSW sparse indices on disk
+                            on_disk=True  # Keep sparse HNSW index on disk to save RAM
                         )
                     )
                 }
@@ -62,8 +62,8 @@ class VectorDBManager:
 
     def text_to_sparse_vector(self, text_content: str) -> dict[str, list]:
         """
-        Hashes raw text tokens consistently into a Qdrant Sparse Vector format (Term Frequency) using zlib.crc32.
-        Aggregates frequency weights if hash collisions occur within the bucket space.
+        Convert text into a Qdrant sparse term-frequency vector using CRC32 token hashes.
+        Counts are summed when different tokens hash to the same bucket.
         """
         words = text_content.lower().split()
         frequency = {}
@@ -83,9 +83,7 @@ class VectorDBManager:
         }
 
     def ingest_data(self, chunks_data: list[dict]) -> None:
-        """
-        Ingests hierarchical Parent-Child chunks into the Qdrant database using batch vectorization.
-        """
+        """Encode parent-child text chunks in batches and upsert them into Qdrant."""
         if not chunks_data:
             return
             
@@ -97,7 +95,7 @@ class VectorDBManager:
             text_block = chunk["text"]
             sparse_emb = self.text_to_sparse_vector(text_block)
             
-            # Generate deterministic UUID v5 to prevent duplicates on re-ingestion
+            # Deterministic UUID v5 avoids duplicate points on re-ingestion
             unique_str = f"{chunk['source']}_{chunk['chunk_hierarchy']}_{idx}_{text_block}"
             point_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, unique_str))
             
@@ -121,5 +119,5 @@ class VectorDBManager:
         self.client.upsert(collection_name=self.collection_name, points=points)
         logger.info(f"Successfully ingested {len(points)} Parent-Child chunks to Qdrant.")
 
-# Global instance for shared usage
+# Shared instance
 vector_db_manager = VectorDBManager()

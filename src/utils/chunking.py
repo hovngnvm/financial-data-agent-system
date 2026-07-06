@@ -1,7 +1,7 @@
 import re
 from typing import Any
 
-# Precompiled regex patterns to eliminate per-call compilation overhead
+# Precompiled regex patterns
 TABLE_REGEX = re.compile(r'(?:\|[^\n]+\|\n\|(?:[\s]*:?-+:?[\s]*\|)+\n(?:\|[^\n]+\|\n*)+)')
 
 SENTENCE_END_REGEX = re.compile(
@@ -19,10 +19,7 @@ def _restore_tables(text: str, tables: list[str]) -> str:
     return restored
 
 def preserve_markdown_tables(text: str) -> tuple[str, list[str]]:
-    """
-    Identifies and isolates Markdown tables.
-    Ensures financial numeric tables are not split arbitrarily during chunking.
-    """
+    """Replace Markdown tables with placeholders so chunking does not split them."""
     tables: list[str] = []
     def _repl(m: re.Match) -> str:
         idx = len(tables)
@@ -32,9 +29,7 @@ def preserve_markdown_tables(text: str) -> tuple[str, list[str]]:
     return TABLE_REGEX.sub(_repl, text), tables
 
 def advanced_parent_child_chunker(text: str, source_link: str, parent_size: int = 1200, child_size: int = 250) -> list[dict[str, Any]]:
-    """
-    Hierarchical text splitter (Parent-Child Chunking) preserving sentence boundaries and Markdown tables.
-    """
+    """Split text into parent and child chunks while keeping sentences and Markdown tables intact."""
     processed_text, preserved_tables = preserve_markdown_tables(text)
     paragraphs = [p.strip() for p in processed_text.split("\n\n") if p.strip()]
     
