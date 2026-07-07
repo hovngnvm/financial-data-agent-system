@@ -8,7 +8,7 @@ logger = get_logger(__name__)
 
 @functools.cache
 def get_langfuse_handler() -> Any | None:
-    """Initializes and returns the Langfuse tracing callback handler if valid credentials exist."""
+    """Return a Langfuse callback handler when credentials are configured."""
     pub_key = settings.langfuse_public_key
     sec_key = settings.langfuse_secret_key
     host = settings.langfuse_host

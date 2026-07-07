@@ -1,9 +1,6 @@
-"""
-Centralized System Prompts for FinAgent Multi-Agent Architecture
-Standardized 5-Block Structure: [ROLE & OBJECTIVE], [TASK & TAXONOMY], [INPUT/CONTEXT], [STRICT CONSTRAINTS], [OUTPUT SPECIFICATION]
-"""
+"""System prompts for the FinAgent router and analyst nodes."""
 
-# Routing and Parameter Extraction Prompts (Structured Output / Fast-Path)
+# Router prompt
 
 SUPERVISOR_MULTI_INTENT_ROUTER_PROMPT = """
 [ROLE & OBJECTIVE]
@@ -26,7 +23,7 @@ Your objective is to analyze the user's financial inquiry, extract the target as
 4. Chart Mode Selection: If 'RENDER_CHART' is selected, set 'chart_mode' to one of: 'comprehensive', 'price_sma', 'rsi', 'macd', 'volume'.
 """
 
-# Synthesis and Analyst Prompts (Natural Language Response - 100% Vietnamese)
+# Analyst prompts (Vietnamese output)
 
 ANALYST_CHITCHAT_PROMPT = """
 [ROLE & OBJECTIVE]
