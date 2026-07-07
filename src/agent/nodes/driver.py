@@ -40,15 +40,11 @@ def get_driver_llm():
     return ChatOllama(model=settings.llm_coder_model, temperature=0).with_structured_output(MultiIntentRoutePlan)
 
 async def node_driver(state: AgentState) -> dict[str, Any]:
-    """
-    Supervisor Agent: Analyzes user intent using a Hybrid Routing Architecture:
-    1. Fast-Path: Semantic Vector Router (< 3ms) via Cosine Similarity on prototype centroids.
-    2. Fallback: LLM Multi-Intent Decomposition via Structured Output when confidence is low.
-    """
+    """Classify user intent via the semantic router, falling back to the LLM when needed."""
     human_messages = [m for m in state.get("messages", []) if m.type == "human"]
     user_msg = human_messages[-1].content if human_messages else ""
 
-    # Fast-Path: Try Semantic Vector Router first
+    # Try semantic router first
     try:
         fast_result = semantic_router.fast_route(user_msg)
         if fast_result is not None:

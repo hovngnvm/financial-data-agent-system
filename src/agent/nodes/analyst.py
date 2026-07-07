@@ -60,7 +60,7 @@ def get_analyst_llm(provider: str | None = None) -> Any:
         raise ValueError(f"Unknown analyst provider: {active_provider}")
 
 async def node_final_analyst(state: AgentState) -> dict[str, Any]:
-    """Final Synthesis Agent: Analyzes quantitative and qualitative outputs (Async)"""
+    """Generate the final Vietnamese response from the gathered data."""
     if state.get("security_status") != "SAFE":
         return {"next_worker": "PURGE"}
 
@@ -88,7 +88,7 @@ async def node_final_analyst(state: AgentState) -> dict[str, Any]:
             "next_worker": "PURGE"
         }
 
-    # In-Flight Context Trimming: Constrain chat history to configured token budget
+    # Trim conversation history to fit within max_history_tokens
     trimmed_messages = trim_messages(
         raw_messages,
         max_tokens=settings.max_history_tokens,
@@ -99,7 +99,7 @@ async def node_final_analyst(state: AgentState) -> dict[str, Any]:
         start_on="human"
     )
     
-    # Exclude current user message from prior history transcript to eliminate context duplication
+    # Drop the current user message from the transcript so it is not repeated
     history_transcript = "\n".join(
         f"{'User' if m.type == 'human' else 'Assistant'}: {m.content}"
         for m in trimmed_messages[:-1]
@@ -163,7 +163,7 @@ async def node_final_analyst(state: AgentState) -> dict[str, Any]:
     return {"messages": [AIMessage(content=final_response)], "next_worker": "PURGE"}
 
 async def node_purge_state(state: AgentState) -> dict[str, Any]:
-    """Resets transient outputs and bounds persisted conversation history."""
+    """Clear per-turn outputs and trim old messages from state."""
     messages = list(state.get("messages", []))
     stale_messages = [
         RemoveMessage(id=message.id)

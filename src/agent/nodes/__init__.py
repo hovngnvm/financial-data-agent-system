@@ -1,3 +1,1 @@
-"""
-FinAgent Multi-Agent Worker Nodes Package.
-"""
+"""LangGraph worker nodes for FinAgent."""
