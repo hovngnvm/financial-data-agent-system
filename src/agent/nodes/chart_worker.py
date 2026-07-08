@@ -13,9 +13,7 @@ logger = get_logger(__name__)
 VALID_CHART_MODES: set[str] = set(get_args(ChartMode))
 
 async def node_chart_worker(state: AgentState) -> dict[str, Any]:
-    """
-    Chart Agent Node: Dynamically determines appropriate chart type and renders multi-panel visualizations.
-    """
+    """Pick the chart mode and render a price or indicator chart."""
     ticker = state.get("current_target", "")
     human_messages = [m for m in state.get("messages", []) if m.type == "human"]
     user_text = human_messages[-1].content if human_messages else ""

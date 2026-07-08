@@ -12,7 +12,7 @@ SQL_RETRY_BACKOFF_SECONDS: float = 0.5
 
 
 async def node_sql_worker(state: AgentState) -> dict[str, Any]:
-    """SQL Agent Node: Retrieves quantitative data from ClickHouse using a Semantic Layer (Async)"""
+    """Fetch price or indicator rows from ClickHouse for the target ticker."""
     ticker = state.get("current_target", "UNKNOWN").upper()
     if ticker == "UNKNOWN":
         return {"sql_data_output": []}
