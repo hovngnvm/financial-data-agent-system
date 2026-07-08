@@ -16,7 +16,7 @@ from src.agent.nodes.analyst import node_final_analyst, node_purge_state
 logger = get_logger(__name__)
 
 def node_join_barrier(state: AgentState) -> dict[str, str]:
-    """Barrier Node (Join): Synchronizes parallel agent execution branches before routing to the next step"""
+    """Route from parallel workers to chart_worker or directly to final_analyst."""
     intents = state.get("activated_intents", [])
     return {"next_worker": "CHART_WORKER" if "RENDER_CHART" in intents else "FINAL_ANALYST"}
 
@@ -33,7 +33,7 @@ workflow.add_node("state_purger", node_purge_state)
 
 workflow.set_entry_point("security_shield")
 
-# Router 1: Gateway Security Check
+# Route past security check
 workflow.add_conditional_edges(
     "security_shield",
     lambda state: "blocked" if state["next_worker"] == "FINISH" else "pass",
@@ -41,18 +41,18 @@ workflow.add_conditional_edges(
 )
 
 def supervisor_fork_router(state: AgentState) -> list[str]:
-    """Dynamically routes execution based on activated multi-intents."""
+    """Select which worker branches to run for the active intents."""
     if state.get("chat", False) or state.get("next_worker") != "PARALLEL_EXECUTE":
         return ["call_analyst_direct"]
         
     intents = state.get("activated_intents", [])
     branches = []
     
-    # Check SQL worker requirement (price, indicators, or chart data)
+    # Run SQL worker when price, indicator, or chart data is needed
     if any(i in intents for i in ["FETCH_PRICE", "FETCH_INDICATOR", "RENDER_CHART"]):
         branches.append("call_sql")
         
-    # Check RAG worker requirement (qualitative news context)
+    # Run RAG worker when news context is needed
     if "FETCH_NEWS" in intents:
         branches.append("call_rag")
         
@@ -69,11 +69,9 @@ workflow.add_conditional_edges(
 )
 
 workflow.add_edge("sql_worker", "join_barrier")
-
-# Route RAG worker directly to the join barrier after completion
 workflow.add_edge("rag_worker", "join_barrier")
 
-# Router 3: Join Barrier Node (Fan-in Check)
+# Route after parallel workers finish
 workflow.add_conditional_edges(
     "join_barrier",
     lambda state: "call_chart" if state["next_worker"] == "CHART_WORKER" else "call_analyst",
@@ -83,19 +81,14 @@ workflow.add_conditional_edges(
     }
 )
 
-# Route after chart generation is complete
 workflow.add_edge("chart_worker", "final_analyst")
 
-# End of processing lifecycle
+# Clean up transient state before ending
 workflow.add_edge("final_analyst", "state_purger")
 workflow.add_edge("state_purger", END)
 
 def get_checkpointer():
-    """
-    Initializes the state checkpointer with auto-detection.
-    Attempts to connect to Redis (AsyncRedisSaver) if available and reachable;
-    otherwise safely falls back to in-memory MemorySaver.
-    """
+    """Return AsyncRedisSaver if Redis is reachable, otherwise fall back to MemorySaver."""
     try:
         with socket.create_connection((settings.redis_host, settings.redis_port), timeout=1.0):
             pass

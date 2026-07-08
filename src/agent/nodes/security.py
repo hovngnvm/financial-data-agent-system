@@ -23,7 +23,7 @@ SECURITY_REFUSAL_MESSAGE: str = (
 )
 
 async def node_security_shield(state: AgentState) -> dict[str, Any]:
-    """Guardrails: Deterministic regex and length-based input security check (Async)"""
+    """Block oversized inputs and obvious SQL or prompt injection patterns."""
     human_messages = [m for m in state.get("messages", []) if m.type == "human"]
     last_user_message = human_messages[-1].content if human_messages else ""
     if not last_user_message:

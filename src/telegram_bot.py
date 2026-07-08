@@ -19,7 +19,7 @@ logger = get_logger(__name__)
 
 TELEGRAM_BOT_TOKEN: str = settings.telegram_bot_token
 
-# Per-chat user model provider preferences (defaulting to configured settings)
+# Per-chat LLM provider choice; falls back to settings when unset
 USER_MODEL_PREFERENCES: dict[int, str] = {}
 
 PROVIDER_LABELS = {
@@ -32,7 +32,7 @@ PROVIDER_LABELS = {
 async def _send_and_cleanup_chart(
     context: ContextTypes.DEFAULT_TYPE, chat_id: int, chart_path: str | None, caption: str
 ) -> None:
-    """Delivers generated market chart image to user and unlinks temporary file."""
+    """Send the chart image to the user and delete the temporary file."""
     if not chart_path:
         return
     if Path(chart_path).exists():
@@ -44,7 +44,7 @@ async def _send_and_cleanup_chart(
             Path(chart_path).unlink(missing_ok=True)
 
 def get_model_keyboard(current_provider: str) -> InlineKeyboardMarkup:
-    """Constructs interactive Inline Keyboard buttons for LLM model selection."""
+    """Build inline keyboard buttons for choosing an LLM provider."""
     btns = [
         InlineKeyboardButton(f"{'✅ ' if current_provider == p else ''}{lbl}", callback_data=f"set_model:{p}")
         for p, lbl in PROVIDER_LABELS.items()
@@ -52,7 +52,7 @@ def get_model_keyboard(current_provider: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[btns[0], btns[1]], [btns[2], btns[3]]])
 
 async def command_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handles the /start command - Welcomes users to the platform."""
+    """Handle the /start command and send a welcome message."""
     chat_id = update.effective_chat.id
     current_p = USER_MODEL_PREFERENCES.get(chat_id, settings.analyst_llm_provider)
     current_label = PROVIDER_LABELS.get(current_p, current_p)
@@ -70,7 +70,7 @@ async def command_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await update.message.reply_text(welcome_text, parse_mode="Markdown")
 
 async def command_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handles the /model command - Displays interactive UI buttons for LLM switching."""
+    """Handle the /model command and show provider selection buttons."""
     chat_id = update.effective_chat.id
     current_p = USER_MODEL_PREFERENCES.get(chat_id, settings.analyst_llm_provider)
     current_label = PROVIDER_LABELS.get(current_p, current_p)
@@ -84,7 +84,7 @@ async def command_model(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await update.message.reply_text(reply_text, reply_markup=keyboard, parse_mode="Markdown")
 
 async def handle_model_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Processes interactive button clicks for switching LLM model provider."""
+    """Handle inline button clicks that switch the chat's LLM provider."""
     query = update.callback_query
     await query.answer()
     
@@ -106,9 +106,7 @@ async def handle_model_callback(update: Update, context: ContextTypes.DEFAULT_TY
         logger.info(f"User {chat_id} switched analyst LLM provider to: {new_provider}")
 
 async def process_agent_workflow(user_message: str, chat_id: int) -> tuple[str, str | None]:
-    """
-    Asynchronously invokes the LangGraph workflow with the user's selected LLM provider and traces via Langfuse.
-    """
+    """Run the LangGraph workflow for a chat message with optional Langfuse tracing."""
     provider = USER_MODEL_PREFERENCES.get(chat_id, settings.analyst_llm_provider)
     handler = get_langfuse_handler()
     callbacks = [handler] if handler else []
@@ -137,7 +135,7 @@ async def process_agent_workflow(user_message: str, chat_id: int) -> tuple[str, 
     return "Agent workflow did not produce a response. Please try again.", chart_path
 
 def split_telegram_message(text: str, max_chars: int = 4000) -> list[str]:
-    """Splits text into chunks under Telegram's 4096-character limit, breaking on newlines when possible."""
+    """Split text into chunks within Telegram's message limit, preferring newline boundaries."""
     if not text or len(text) <= max_chars:
         return [text] if text else [""]
     chunks: list[str] = []
@@ -153,7 +151,7 @@ def split_telegram_message(text: str, max_chars: int = 4000) -> list[str]:
     return chunks
 
 async def handle_user_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Processes natural language text queries received from the user."""
+    """Handle incoming text messages and reply with the agent response."""
     chat_id = update.effective_chat.id
     user_text = update.message.text
     
@@ -172,7 +170,7 @@ async def handle_user_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         await update.message.reply_text(f"Error during agent execution: {e}")
 
 async def handle_analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Shorthand /analyze command handler supporting specific ticker and extra queries."""
+    """Handle /analyze <ticker> [details] by running the analysis workflow."""
     chat_id = update.effective_chat.id
     if not context.args:
         await update.message.reply_text("Please provide a ticker symbol. Example: `/analyze BTC`", parse_mode="Markdown")
@@ -198,14 +196,14 @@ async def handle_analyze_command(update: Update, context: ContextTypes.DEFAULT_T
         await update.message.reply_text(f"Error: {e}")
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handles transient exceptions in the telegram bot polling loop gracefully."""
+    """Log Telegram polling errors without crashing the bot."""
     if isinstance(context.error, NetworkError):
         logger.warning(f"Telegram polling transient network drop ({context.error}). Auto-reconnecting...")
     else:
         logger.error(f"Telegram Bot error encountered: {context.error}", exc_info=context.error)
 
 async def post_init(application: Application) -> None:
-    """Performs async setup for the LangGraph Redis checkpointer."""
+    """Run async setup for the LangGraph checkpointer if it supports it."""
     if hasattr(redis_checkpointer, "asetup"):
         await redis_checkpointer.asetup()
         logger.info("LangGraph AsyncRedisSaver setup completed successfully.")
@@ -213,7 +211,7 @@ async def post_init(application: Application) -> None:
         logger.info(f"LangGraph checkpointer ({type(redis_checkpointer).__name__}) initialized (no async setup required).")
 
 def main() -> None:
-    """Starts the Telegram Bot Polling Engine."""
+    """Start the Telegram bot in polling mode."""
     if not TELEGRAM_BOT_TOKEN:
         logger.error("Missing TELEGRAM_BOT_TOKEN in settings. Bot cannot start.")
         return
