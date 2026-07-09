@@ -1,3 +1,1 @@
-"""
-FinAgent Test Suite Package.
-"""
+"""FinAgent test suite."""

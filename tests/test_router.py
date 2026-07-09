@@ -6,7 +6,7 @@ from src.agent.router import semantic_router
 from src.agent.nodes.driver import MultiIntentRoutePlan
 
 def test_semantic_router_sub_10ms_latency():
-    """Verifies that Semantic Vector Router evaluates intents in sub-10ms latency."""
+    """Check that the semantic router runs within the latency limit."""
     query = "Giá cổ phiếu HPG hôm nay biến động thế nào?"
     
     # Warmup
@@ -17,12 +17,12 @@ def test_semantic_router_sub_10ms_latency():
     elapsed_ms = (time.perf_counter() - start_t) * 1000
     
     assert result is not None
-    assert elapsed_ms < 25.0 # High threshold for CPU test runner safety; typically < 3ms
+    assert elapsed_ms < 25.0 # Generous threshold for slow CI runners; usually < 3ms
     assert result["current_target"] == "HPG"
     assert "FETCH_PRICE" in result["activated_intents"]
 
 def test_semantic_router_ticker_extraction():
-    """Verifies fast regex extraction of financial asset symbols."""
+    """Check regex extraction of ticker symbols."""
     assert semantic_router.extract_ticker("Xem giá HPG") == "HPG"
     assert semantic_router.extract_ticker("Phân tích btc và eth") in ["BTC", "ETH"]
     assert semantic_router.extract_ticker("Tin tức vĩ mô chung") == "UNKNOWN"
@@ -35,7 +35,7 @@ def test_semantic_router_ticker_extraction():
     ("Xin chào bạn, hôm nay thời tiết thế nào?", "CHITCHAT", "UNKNOWN", True),
 ])
 def test_semantic_router_single_intents(query, expected_intent, expected_target, expected_chat):
-    """Verifies precision across single intent categories."""
+    """Check routing for single-intent queries."""
     res = semantic_router.fast_route(query)
     assert res is not None
     assert expected_intent in res["activated_intents"]
@@ -44,7 +44,7 @@ def test_semantic_router_single_intents(query, expected_intent, expected_target,
     assert res["chat"] is expected_chat
 
 def test_semantic_router_chart_intent():
-    """Verifies chart intent and mode extraction."""
+    """Check chart intent and mode detection."""
     chart_res = semantic_router.fast_route("Vẽ biểu đồ MACD phân kỳ của mã VND")
     assert chart_res is not None
     assert "RENDER_CHART" in chart_res["activated_intents"]
@@ -52,7 +52,7 @@ def test_semantic_router_chart_intent():
     assert chart_res["current_target"] == "VND"
 
 def test_semantic_router_multi_intent_clause_splitting():
-    """Verifies Multi-Intent detection via Clause Splitting on compound queries."""
+    """Check multi-intent detection on compound queries."""
     compound_query = "Vẽ biểu đồ RSI của HPG và cho tôi biết tin tức ngành thép mới nhất"
     
     clauses = semantic_router.split_clauses(compound_query)
@@ -67,12 +67,12 @@ def test_semantic_router_multi_intent_clause_splitting():
     assert result["chat"] is False
 
 def test_semantic_router_unrecognized_ticker_fallback():
-    """Verifies that queries for assets not in standard regex return None to fallback to LLM."""
+    """Check that unknown tickers return None so the driver falls back to the LLM."""
     res = semantic_router.fast_route("Xem giá cổ phiếu NVL hôm nay")
     assert res is None
 
 def test_context_token_trimming_safety():
-    """Verifies that trim_messages strictly limits conversation history to token budget."""
+    """Check that trim_messages keeps history within the token budget."""
     # Simulate a long conversation of 20 turns
     long_history = []
     for i in range(20):
@@ -102,7 +102,7 @@ def test_context_token_trimming_safety():
 
 
 def test_route_plan_rejects_unknown_intents():
-    """Verifies router rejects intents outside taxonomy via Literal validation."""
+    """Check that MultiIntentRoutePlan rejects unknown intent names."""
     with pytest.raises(ValidationError):
         MultiIntentRoutePlan(activated_intents=["EXECUTE_TRANSFER", "shell"])
 

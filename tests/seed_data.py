@@ -9,7 +9,7 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 def seed_clickhouse() -> None:
-    """Seeds initial historical price and indicator records into ClickHouse."""
+    """Seed sample historical price and indicator rows into ClickHouse."""
     raw_data = []
     base_time = datetime.datetime(2026, 6, 1) - datetime.timedelta(days=20)
     
@@ -37,7 +37,7 @@ def seed_clickhouse() -> None:
     logger.info("ClickHouse seed data successfully ingested.")
 
 def seed_qdrant() -> None:
-    """Seeds foundational macro-financial qualitative knowledge chunks into Qdrant."""
+    """Seed sample financial news chunks into Qdrant."""
     knowledge_chunks = [
         {
             "text": "Ngành thép Việt Nam năm 2026 ghi nhận mức tăng trưởng mạnh mẽ do nhu cầu đầu tư công và xuất khẩu phục hồi. Tập đoàn Hòa Phát (HPG) dẫn đầu thị phần nhờ tối ưu chi phí lò cao và chuỗi cung ứng khép kín.", 

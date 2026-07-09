@@ -59,7 +59,7 @@ async def test_security_shield_blocks_malicious_input():
 
 @pytest.mark.anyio
 async def test_analyst_refuses_when_sql_data_missing():
-    """Verifies analyst blocks financial recommendations when quantitative data is missing or empty."""
+    """Check that the analyst refuses to answer when SQL data is missing."""
     state = {
         "messages": [HumanMessage(content="Phân tích giá HPG")],
         "security_status": "SAFE",
@@ -81,7 +81,7 @@ async def test_analyst_refuses_when_sql_data_missing():
 
 @pytest.mark.anyio
 async def test_analyst_handles_routing_error():
-    """Verifies analyst handles empty/unrouted requests safely without calling LLM."""
+    """Check that the analyst returns a fallback message when no intents are set."""
     state = {
         "messages": [HumanMessage(content="Yêu cầu lỗi không xác định")],
         "security_status": "SAFE",
