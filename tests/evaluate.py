@@ -1,5 +1,5 @@
 # tests/evaluate.py
-"""FinAgent RAG Quality-Gate Evaluation Suite."""
+"""RAG retrieval and reranking evaluation script."""
 import os
 import sys
 import time
@@ -19,7 +19,7 @@ from sentence_transformers import SentenceTransformer, CrossEncoder
 from src.utils.chunking import advanced_parent_child_chunker
 from src.vector_db import vector_db_manager
 
-# Sample financial text containing narrative analysis and Markdown tables for benchmark testing
+# Sample financial text with narrative and a Markdown table
 SAMPLE_FINANCIAL_DOC = """
 BÁO CÁO TÀI CHÍNH VÀ TRIỂN VỌNG KINH DOANH TẬP ĐOÀN HÒA PHÁT (HPG) - NĂM 2026
 
@@ -67,7 +67,7 @@ BENCHMARK_TEST_SUITE = [
     }
 ]
 
-# Lazy-loaded benchmark models
+# Cached models for evaluation
 _dense_model: SentenceTransformer | None = None
 _rerank_model: CrossEncoder | None = None
 
@@ -88,7 +88,7 @@ def get_eval_rerank_model() -> CrossEncoder:
     return _rerank_model
 
 def setup_in_memory_benchmark_store() -> tuple[QdrantClient, str]:
-    """Initializes an ephemeral in-memory Qdrant store seeded with benchmark test chunks."""
+    """Create an in-memory Qdrant collection loaded with sample chunks."""
     client = QdrantClient(":memory:")
     collection_name = "eval_benchmark_collection"
     
@@ -124,7 +124,7 @@ def setup_in_memory_benchmark_store() -> tuple[QdrantClient, str]:
     return client, collection_name
 
 def evaluate_retrieval_query(client: QdrantClient, collection_name: str, query: str) -> list[dict[str, Any]]:
-    """Performs Hybrid Dense + Sparse Search and Cross-Encoder Reranking on Qdrant store."""
+    """Run hybrid dense-sparse search and cross-encoder reranking."""
     dense_model = get_eval_dense_model()
     rerank_model = get_eval_rerank_model()
     
@@ -159,20 +159,15 @@ def evaluate_retrieval_query(client: QdrantClient, collection_name: str, query: 
     ranked_docs.sort(key=lambda x: x["rerank_score"], reverse=True)
     return ranked_docs
 
-# Part 1: 3-Layer RAG Quality Gate Evaluation
+# 3-layer RAG evaluation
 def run_3layer_rag_evaluation() -> bool:
-    """
-    Evaluates 3-Layer RAG Pipeline:
-    - Layer 1: IR Ranking Metrics (Hit@1, Hit@2, MRR)
-    - Layer 2: Fact Recall (Entity preservation)
-    - Layer 3: Deterministic & Performance Guard
-    """
+    """Run the 3-layer RAG benchmark (ranking, fact recall, and latency)."""
     print("\nPhase 1: 3-Layer RAG Quality Gate Evaluation Report")
     print("-" * 60)
     
     client, coll_name = setup_in_memory_benchmark_store()
     
-    # Warm up models to avoid cold-start weight loading in per-query latency measurements
+    # Warm up models before timing queries
     get_eval_dense_model().encode("warmup query")
     get_eval_rerank_model().predict([("warmup query", "warmup text")])
     
@@ -196,11 +191,11 @@ def run_3layer_rag_evaluation() -> bool:
         latency_ms = (time.perf_counter() - start_t) * 1000
         total_latency_ms += latency_ms
         
-        # Layer 3 Guard: Non-empty & Latency
+        # Check non-empty results and latency
         if not ranked_results or latency_ms > 2500:
             integrity_violations += 1
             
-        # Deduplicate parent context for top 2
+        # Deduplicate top 2 parent contexts
         top_2_parents = []
         seen = set()
         for doc in ranked_results[:4]:
@@ -213,7 +208,7 @@ def run_3layer_rag_evaluation() -> bool:
                 
         combined_context = " ".join(top_2_parents).lower()
         
-        # Layer 1: IR Ranking Hit & MRR
+        # Ranking hit rate and MRR
         first_relevant_rank = None
         for rank_idx, doc in enumerate(ranked_results[:4], 1):
             if expected_subject in doc["parent_context"].lower():
@@ -228,7 +223,7 @@ def run_3layer_rag_evaluation() -> bool:
         hit_2_count += hit_2
         mrr_sum += mrr
         
-        # Layer 2: Fact Recall
+        # Fact recall
         facts_found = sum(1 for fact in expected_facts if fact.lower() in combined_context)
         query_fact_recall = facts_found / len(expected_facts) if expected_facts else 1.0
         fact_recall_sum += query_fact_recall
@@ -249,7 +244,7 @@ def run_3layer_rag_evaluation() -> bool:
     avg_fact_recall = fact_recall_sum / total_queries
     avg_latency = total_latency_ms / total_queries
     
-    # Print Breakdown Table
+    # Print results table
     print(f"\n{'ID':<3} | {'Benchmark Query':<48} | {'Hit@1':<5} | {'Hit@2':<5} | {'MRR':<5} | {'Fact%':<6} | {'Latency':<8}")
     print("-" * 92)
     for r in results_detail:
@@ -278,7 +273,6 @@ def run_3layer_rag_evaluation() -> bool:
         print("\nQuality Gate Status: FAILED (Evaluation scores below threshold)")
         return False
 
-# Main Entrypoint
 def main() -> None:
     passed = run_3layer_rag_evaluation()
     sys.exit(0 if passed else 1)

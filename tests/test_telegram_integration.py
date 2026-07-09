@@ -11,7 +11,7 @@ from src.agent.graph import get_checkpointer
 
 @pytest.mark.anyio
 async def test_post_init_with_memory_saver(mocker):
-    """Verifies post_init runs smoothly without AttributeError when checkpointer is MemorySaver."""
+    """Check that post_init skips setup when checkpointer is MemorySaver."""
     mocker.patch("src.telegram_bot.redis_checkpointer", MemorySaver())
     mock_app = MagicMock(spec=Application)
 
@@ -21,7 +21,7 @@ async def test_post_init_with_memory_saver(mocker):
 
 @pytest.mark.anyio
 async def test_post_init_with_async_checkpointer(mocker):
-    """Verifies post_init invokes asetup() when checkpointer has an async setup method."""
+    """Check that post_init calls asetup() when the checkpointer provides it."""
     mock_saver = MagicMock()
     mock_saver.asetup = AsyncMock()
     mocker.patch("src.telegram_bot.redis_checkpointer", mock_saver)
@@ -33,7 +33,7 @@ async def test_post_init_with_async_checkpointer(mocker):
 
 @pytest.mark.anyio
 async def test_chart_file_path_preserved_through_state_purger():
-    """Verifies node_purge_state does not wipe chart_file_path from state outputs."""
+    """Check that node_purge_state keeps chart_file_path in state."""
     sample_state = {
         "security_status": "SAFE",
         "chat": False,
@@ -57,7 +57,7 @@ async def test_chart_file_path_preserved_through_state_purger():
 
 
 def test_split_telegram_message():
-    """Verifies that split_telegram_message divides long text into chunks <= max_chars."""
+    """Check that split_telegram_message keeps all chunks within max_chars."""
     short_text = "Hello world"
     assert split_telegram_message(short_text) == [short_text]
 
@@ -70,7 +70,7 @@ def test_split_telegram_message():
 
 @pytest.mark.anyio
 async def test_send_and_cleanup_chart(tmp_path):
-    """Verifies _send_and_cleanup_chart delivers photo and unlinks the temporary file."""
+    """Check that _send_and_cleanup_chart sends the photo and deletes the temp file."""
     test_file = tmp_path / "temp_chart.png"
     test_file.write_bytes(b"dummy_image_data")
     assert test_file.exists()
@@ -92,14 +92,14 @@ async def test_send_and_cleanup_chart(tmp_path):
 
 
 def test_get_checkpointer_fallback(mocker):
-    """Verifies get_checkpointer safely returns MemorySaver when Redis is unreachable."""
+    """Check that get_checkpointer falls back to MemorySaver when Redis is unreachable."""
     mocker.patch("socket.create_connection", side_effect=ConnectionRefusedError("Connection refused"))
     checkpointer = get_checkpointer()
     assert isinstance(checkpointer, MemorySaver)
 
 
 def test_redis_checkpointer_instance():
-    """Verifies checkpointer returns a BaseCheckpointSaver instance with asetup or get_tuple capability."""
+    """Check that get_checkpointer returns a valid BaseCheckpointSaver."""
     saver = get_checkpointer()
     assert isinstance(saver, BaseCheckpointSaver)
     assert hasattr(saver, "asetup") or hasattr(saver, "get_tuple")

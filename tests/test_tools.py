@@ -132,7 +132,7 @@ def test_tool_semantic_rag_search_empty(mocker):
     assert err is None
 
 def test_tool_generate_market_chart_empty_prefetched_data_no_requery(mocker):
-    """Verifies that tool_generate_market_chart respects prefetched_data=[] without re-querying ClickHouse."""
+    """Check that tool_generate_market_chart does not query ClickHouse when prefetched_data is empty."""
     mock_query = mocker.patch("src.tools.tool_get_ticker_indicators")
     msg = tool_generate_market_chart("HPG", prefetched_data=[])
     assert "Failed to retrieve data" in msg or "Empty recordset" in msg
@@ -140,7 +140,7 @@ def test_tool_generate_market_chart_empty_prefetched_data_no_requery(mocker):
 
 @pytest.mark.anyio
 async def test_node_sql_worker_unknown_ticker_short_circuits(mocker):
-    """Verifies that node_sql_worker immediately returns empty output for UNKNOWN target without calling DB."""
+    """Check that node_sql_worker skips the database when the target is UNKNOWN."""
     mock_tool = mocker.patch("src.agent.nodes.sql_worker.tool_get_ticker_prices")
     res = await node_sql_worker({"current_target": "UNKNOWN", "activated_intents": ["FETCH_PRICE"]})
     assert res["sql_data_output"] == []

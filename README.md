@@ -4,6 +4,38 @@
 
 FinAgent ingests cryptocurrency trades, Vietnamese stock quotes, and financial news, computes technical indicators over a sliding window, and serves market analysis through a Telegram bot. The system stores market bars in ClickHouse and document chunks in Qdrant. A LangGraph supervisor routes user questions across ClickHouse queries, hybrid vector search, and chart rendering, with traces recorded in Langfuse.
 
+## Visual demonstration and results
+
+The system processes multi-intent queries through `@FinAgent_Bot` on Telegram, delivering 2-panel technical charts alongside formatted market intelligence briefings and Langfuse execution traces.
+
+![FinAgent Telegram bot and LangGraph execution console](docs/images/finagent_bot_console.png)
+
+### End-to-end query trace
+
+```
+User Query: "Phan tich ky thuat ma HPG, ve bieu do va danh gia tin tuc nganh thep"
+  │
+  ▼  Security Shield (< 1000 chars, regex SQLi and jailbreak guards)
+Sanitized Input Query
+  │
+  ▼  Semantic Vector Router (score >= 0.55 fast-path match)
+Detected Intent: MULTI_INTENT (FETCH_PRICE + RENDER_CHART + FETCH_NEWS)
+  │
+  ├─► SQL Worker: Queries ClickHouse ReplacingMergeTree for 30-bar prices and SMAs
+  ├─► RAG Worker: Runs Qdrant hybrid search and BGE reranking over financial news
+  │
+  ▼  Join Barrier Node (State synchronization)
+Prefetched Data reused by Chart Worker
+  │
+  ├─► Chart Worker: Renders 2-panel chart (Price + SMA + Bollinger + RSI + MACD)
+  │
+  ▼  Final Analyst Node (Local Ollama / Cloud LLM failover, trim_messages 800 tokens)
+Telegram Bot Delivery: Formatted Vietnamese market report + attached chart image
+  │
+  ▼  Langfuse Observability (:3000)
+Trace Hierarchy, Latency Breakdown, and Token Cost Telemetry
+```
+
 ## Architecture and tech stack
 
 ```mermaid
@@ -59,7 +91,7 @@ flowchart TD
     sec_shield -.->|Violation Block Fallback| state_purger
 
     %% Supervisor Intent Routing
-    semantic_router -->|Fast-Path Hit >= 0.55| sql_worker
+    semantic_router -->|"Fast-Path Hit >= 0.55"| sql_worker
     semantic_router -->|News Context Intent| rag_worker
     semantic_router -.->|Ambiguous Intent Fallback| llm_router
     llm_router -->|Fork Execution| sql_worker
