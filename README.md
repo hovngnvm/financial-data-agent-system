@@ -10,6 +10,12 @@ The system processes multi-intent queries through `@FinAgent_Bot` on Telegram, d
 
 ![FinAgent Telegram bot and LangGraph execution console](docs/images/finagent_bot_console.png)
 
+*Composite showcase combining the `@FinAgent_Bot` Telegram client (`src/telegram_bot.py`) with the separate LangGraph and Langfuse (`:3000`) execution trace.*
+
+### Technical MACD indicator chart
+
+![Crypto MACD and price chart](docs/images/market_chart_macd.png)
+
 ### End-to-end query trace
 
 ```

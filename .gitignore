@@ -38,12 +38,11 @@ Thumbs.db
 # Docs & Knowledge Graph
 docs/*
 !docs/images/
-.diagram-design
 graphify-out/
+.unslop-anything/
 AGENTS.md
 
 # Project-Specific
 qdrant_storage
 *.db
 *.csv
-.agents/
