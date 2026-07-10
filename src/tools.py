@@ -2,7 +2,9 @@ from pathlib import Path
 from typing import Any
 import matplotlib
 matplotlib.use('Agg')  # Headless backend for server environments
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import pandas as pd
 from qdrant_client.models import Prefetch, FusionQuery, Fusion
 
@@ -101,22 +103,157 @@ def tool_semantic_rag_search(processed_query: str) -> tuple[str, str | None]:
 
 OUTPUT_CHART_PATH = settings.chart_file_path
 
-def _setup_price_axis(ax: plt.Axes, df: pd.DataFrame, title: str) -> None:
-    ax.plot(df['timestamp'], df['price'], marker='o', color='#1f77b4', linewidth=2, label='Price')
-    ax.set_title(title, fontsize=13, fontweight='bold')
-    ax.set_ylabel("Price (USD)", fontsize=10)
-    ax.grid(True, linestyle='--', alpha=0.5)
-    ax.legend(loc='upper left')
+CRYPTO_USD_TICKERS: set[str] = {
+    "BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "DOGE", "AVAX", "DOT", "LINK", "LTC", "TON", "SUI"
+}
+VN_STOCK_TICKERS: set[str] = {s.upper() for s in settings.tracked_stock_symbols} | {
+    "HPG", "SSI", "VND", "FPT", "VIC", "VNM", "MWG", "VCB", "MBB", "TCB", "ACB", "STB",
+    "VPB", "VHM", "VRE", "GAS", "MSN", "PLX", "SAB", "BID", "CTG", "POW", "GVR", "SHB",
+    "EIB", "TPB", "KDH", "KBC", "DGC", "VHC", "PVD", "PVS", "HSG", "NKG"
+}
+
+CHART_PALETTE: dict[str, str] = {
+    "paper": "#FFFFFF",
+    "surface": "#F8FAFC",
+    "ink": "#0F172A",
+    "muted": "#64748B",
+    "border": "#CBD5E1",
+    "grid": "#E2E8F0",
+    "amber": "#D97706",
+    "teal": "#0D9488",
+    "indigo": "#4F46E5",
+    "bull": "#059669",
+    "bear": "#DC2626",
+}
+
+CHART_RC_PARAMS: dict[str, Any] = {
+    "font.family": "sans-serif",
+    "font.sans-serif": ["DejaVu Sans", "Segoe UI", "Arial", "Liberation Sans"],
+    "axes.unicode_minus": False,
+    "figure.facecolor": CHART_PALETTE["paper"],
+    "axes.facecolor": CHART_PALETTE["surface"],
+    "axes.edgecolor": CHART_PALETTE["border"],
+    "axes.linewidth": 0.8,
+    "text.color": CHART_PALETTE["ink"],
+    "xtick.color": CHART_PALETTE["muted"],
+    "ytick.color": CHART_PALETTE["muted"],
+    "xtick.labelsize": 9.5,
+    "ytick.labelsize": 9.5,
+}
+
+
+def _infer_price_unit(ticker: str) -> tuple[str, str]:
+    """Return (axis_label, short_unit) truthful to the ticker's market."""
+    upper = ticker.upper().strip()
+    if upper in CRYPTO_USD_TICKERS or upper.endswith(("USD", "USDT")):
+        return "Giá (USD)", "USD"
+    if upper in VN_STOCK_TICKERS:
+        return "Giá (VND)", "VND"
+    return "Giá", ""
+
+
+def _format_price_value(value: float, unit: str) -> str:
+    """Format price concisely for chart header callouts and tick labels."""
+    if unit == "VND" or abs(value) >= 1000:
+        return f"{value:,.0f}"
+    return f"{value:,.2f}"
+
+
+def _compute_bar_width_days(timestamps: pd.Series) -> float:
+    """Derive a clean bar width in Matplotlib date units from median bar spacing."""
+    deltas = timestamps.sort_values().diff().dt.total_seconds().dropna()
+    positive_deltas = deltas[deltas > 0]
+    if positive_deltas.empty:
+        return 0.6
+    median_days = float(positive_deltas.median()) / 86400.0
+    return max(median_days * 0.62, 1e-4)
+
+
+def _style_axis(ax: plt.Axes) -> None:
+    """Apply clean editorial-finance spines, grid, and number formatting."""
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color(CHART_PALETTE["border"])
+    ax.spines["bottom"].set_color(CHART_PALETTE["border"])
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(True, linestyle="-", linewidth=0.7, color=CHART_PALETTE["grid"], alpha=0.9)
+    ax.xaxis.grid(False)
+    ax.tick_params(axis="both", which="major", length=3, color=CHART_PALETTE["border"])
+
+
+def _place_top_legend(ax: plt.Axes, ncol: int = 3) -> None:
+    """Place a borderless legend above the plot frame so it never overlaps data."""
+    handles, labels = ax.get_legend_handles_labels()
+    if handles:
+        ax.legend(
+            handles,
+            labels,
+            loc="lower left",
+            bbox_to_anchor=(0.0, 1.02),
+            ncol=ncol,
+            frameon=False,
+            fontsize=9.0,
+            handlelength=1.8,
+            columnspacing=1.2,
+            borderaxespad=0.0,
+        )
+
+
+def _format_date_axis(ax: plt.Axes) -> None:
+    """Format date ticks without label collisions on mobile widths."""
+    locator = mdates.AutoDateLocator(minticks=4, maxticks=6)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
+
+
+def _setup_price_axis(ax: plt.Axes, df: pd.DataFrame, ylabel: str, unit: str) -> None:
+    _style_axis(ax)
+    marker_style = "o" if len(df) <= 12 else None
+    ax.plot(
+        df["timestamp"],
+        df["price"],
+        marker=marker_style,
+        markersize=4.0,
+        color=CHART_PALETTE["ink"],
+        linewidth=2.0,
+        label="Giá",
+        zorder=4,
+    )
+    latest_price = float(df["price"].iloc[-1])
+    ax.axhline(latest_price, color=CHART_PALETTE["muted"], linestyle=":", linewidth=0.9, alpha=0.7, zorder=2)
+    ax.set_ylabel(ylabel, fontsize=10.5, fontweight="bold", color=CHART_PALETTE["ink"], labelpad=8)
+    ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _pos: _format_price_value(x, unit)))
+    ax.margins(x=0.03, y=0.10)
+
 
 def _setup_rsi_axis(ax: plt.Axes, df: pd.DataFrame) -> None:
-    ax.plot(df['timestamp'], df['RSI'], color='#9467bd', linewidth=1.8, label='RSI (14)')
-    ax.axhline(70, color='#d62728', linestyle='--', alpha=0.7, label='Overbought (70)')
-    ax.axhline(30, color='#2ca02c', linestyle='--', alpha=0.7, label='Oversold (30)')
-    ax.fill_between(df['timestamp'], 30, 70, color='#9467bd', alpha=0.1)
-    ax.set_ylabel("RSI", fontsize=10)
+    _style_axis(ax)
+    ax.plot(df["timestamp"], df["RSI"], color=CHART_PALETTE["indigo"], linewidth=1.8, label="RSI (14)", zorder=4)
+    ax.axhline(70, color=CHART_PALETTE["bear"], linestyle="--", linewidth=1.1, alpha=0.8, label="Quá mua (70)")
+    ax.axhline(30, color=CHART_PALETTE["bull"], linestyle="--", linewidth=1.1, alpha=0.8, label="Quá bán (30)")
+    ax.axhspan(30, 70, color=CHART_PALETTE["indigo"], alpha=0.06, zorder=1)
+    ax.set_ylabel("RSI", fontsize=10.5, fontweight="bold", color=CHART_PALETTE["ink"], labelpad=8)
     ax.set_ylim(0, 100)
-    ax.grid(True, linestyle='--', alpha=0.5)
-    ax.legend(loc='upper right', fontsize=8)
+    ax.set_yticks([0, 30, 50, 70, 100])
+    _place_top_legend(ax, ncol=3)
+
+
+def _render_empty_subpanel(ax: plt.Axes, ylabel: str, message: str) -> None:
+    """Show a clear Vietnamese empty state instead of an unlabeled blank box."""
+    _style_axis(ax)
+    ax.set_ylabel(ylabel, fontsize=10.5, fontweight="bold", color=CHART_PALETTE["ink"], labelpad=8)
+    ax.set_yticks([])
+    ax.text(
+        0.5,
+        0.5,
+        message,
+        transform=ax.transAxes,
+        ha="center",
+        va="center",
+        fontsize=10.0,
+        color=CHART_PALETTE["muted"],
+    )
+
 
 def tool_generate_market_chart(
     ticker: str,
@@ -137,11 +274,12 @@ def tool_generate_market_chart(
     """
     if not ticker or ticker in ["UNKNOWN", "NONE"]:
         return "No valid ticker specified for chart generation."
-        
+
+    clean_ticker = ticker.upper().strip()
     chart_type = chart_type.lower() if chart_type else "comprehensive"
     target_path = output_path or OUTPUT_CHART_PATH
     fig = None
-    
+
     try:
         if prefetched_data is not None:
             data_records, err = prefetched_data, None
@@ -149,83 +287,142 @@ def tool_generate_market_chart(
             data_records, err = tool_get_ticker_indicators(ticker=ticker, limit=limit)
         if err or not data_records:
             return f"Failed to retrieve data for {ticker}: {err or 'Empty recordset'}"
-            
+
         df = pd.DataFrame(data_records)
         if df.empty or 'price' not in df.columns or 'timestamp' not in df.columns:
             return f"No price data available in database to render chart for {ticker}."
-            
+
         df['timestamp'] = pd.to_datetime(df['timestamp'], errors='coerce')
-        df = df.dropna(subset=['timestamp'])
-        
+        df['price'] = pd.to_numeric(df['price'], errors='coerce')
+        df = df.dropna(subset=['timestamp', 'price']).sort_values('timestamp').reset_index(drop=True)
+
         if df.empty:
             return f"Invalid timestamp records for {ticker}."
 
         Path(target_path).parent.mkdir(parents=True, exist_ok=True)
-        
-        if chart_type == "rsi":
-            fig, (ax_price, ax_rsi) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, gridspec_kw={'height_ratios': [2, 1]})
-            _setup_price_axis(ax_price, df, f"Technical Analysis (Price & RSI) - {ticker}")
-            if 'RSI' in df.columns and not df['RSI'].isna().all():
-                _setup_rsi_axis(ax_rsi, df)
-            ax_rsi.set_xlabel("Time", fontsize=10)
-            
-        elif chart_type == "macd":
-            fig, (ax_price, ax_macd) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, gridspec_kw={'height_ratios': [2, 1]})
-            _setup_price_axis(ax_price, df, f"Technical Analysis (Price & MACD Momentum) - {ticker}")
-            if 'MACD' in df.columns and 'MACD_Signal' in df.columns:
-                ax_macd.plot(df['timestamp'], df['MACD'], color='#1f77b4', linewidth=1.5, label='MACD')
-                ax_macd.plot(df['timestamp'], df['MACD_Signal'], color='#ff7f0e', linewidth=1.5, linestyle='--', label='Signal')
-                macd_hist = df['MACD'] - df['MACD_Signal']
-                colors = ['#2ca02c' if val >= 0 else '#d62728' for val in macd_hist]
-                ax_macd.bar(df['timestamp'], macd_hist, color=colors, alpha=0.5, label='Histogram', width=0.03)
-                ax_macd.axhline(0, color='gray', linestyle='-', linewidth=0.8)
-                ax_macd.set_ylabel("MACD", fontsize=10)
-                ax_macd.grid(True, linestyle='--', alpha=0.5)
-                ax_macd.legend(loc='upper right', fontsize=8)
-            ax_macd.set_xlabel("Time", fontsize=10)
+        ylabel, unit = _infer_price_unit(clean_ticker)
+        bar_width = _compute_bar_width_days(df['timestamp'])
+        latest_price = float(df['price'].iloc[-1])
+        first_price = float(df['price'].iloc[0])
+        pct_change = ((latest_price - first_price) / first_price * 100.0) if first_price else 0.0
+        unit_suffix = f" {unit}" if unit else ""
 
-        elif chart_type == "volume":
-            fig, (ax_price, ax_vol) = plt.subplots(2, 1, figsize=(10, 6), sharex=True, gridspec_kw={'height_ratios': [2, 1]})
-            _setup_price_axis(ax_price, df, f"Price & Trading Volume - {ticker}")
-            ax_vol.bar(df['timestamp'], df['volume'], color='#2ca02c', alpha=0.6, label='Volume')
-            ax_vol.set_ylabel("Volume", fontsize=10)
-            ax_vol.grid(True, linestyle='--', alpha=0.5)
-            ax_vol.legend(loc='upper left', fontsize=8)
-            ax_vol.set_xlabel("Time", fontsize=10)
+        title_map = {
+            "rsi": f"[{clean_ticker}] Giá & Chỉ báo RSI",
+            "macd": f"[{clean_ticker}] Giá & Động lượng MACD",
+            "volume": f"[{clean_ticker}] Giá & Khối lượng giao dịch",
+            "price_sma": f"[{clean_ticker}] Xu hướng giá & Đường SMA",
+            "comprehensive": f"[{clean_ticker}] Phân tích kỹ thuật tổng hợp",
+        }
+        chart_title = title_map.get(chart_type, title_map["comprehensive"])
+        subtitle = (
+            f"Gần nhất: {_format_price_value(latest_price, unit)}{unit_suffix} "
+            f"({pct_change:+.2f}% qua {len(df)} phiên)"
+        )
 
-        elif chart_type == "price_sma":
-            fig, ax = plt.subplots(figsize=(10, 5))
-            _setup_price_axis(ax, df, f"Moving Average Trend (SMA) - {ticker}")
-            if 'SMA_5' in df.columns and not df['SMA_5'].isna().all():
-                ax.plot(df['timestamp'], df['SMA_5'], color='#ff7f0e', linestyle='--', linewidth=1.5, label='SMA-5')
-            if 'SMA_20' in df.columns and not df['SMA_20'].isna().all():
-                ax.plot(df['timestamp'], df['SMA_20'], color='#2ca02c', linestyle='-.', linewidth=1.5, label='SMA-20')
-            ax.set_xlabel("Time", fontsize=10)
-            ax.legend(loc='upper left')
+        with plt.rc_context(CHART_RC_PARAMS):
+            if chart_type == "rsi":
+                fig, (ax_price, ax_rsi) = plt.subplots(
+                    2, 1, figsize=(8.6, 5.8), sharex=True, gridspec_kw={'height_ratios': [2.1, 1.0], 'hspace': 0.28}
+                )
+                _setup_price_axis(ax_price, df, ylabel, unit)
+                _place_top_legend(ax_price, ncol=1)
+                if 'RSI' in df.columns and not df['RSI'].isna().all():
+                    _setup_rsi_axis(ax_rsi, df)
+                else:
+                    _render_empty_subpanel(ax_rsi, "RSI", "Chưa có dữ liệu RSI cho mã này")
+                ax_bottom = ax_rsi
 
-        else:
-            fig, (ax_price, ax_lower) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, gridspec_kw={'height_ratios': [2, 1]})
-            _setup_price_axis(ax_price, df, f"Comprehensive Market Analysis - {ticker}")
-            if 'SMA_5' in df.columns and not df['SMA_5'].isna().all():
-                ax_price.plot(df['timestamp'], df['SMA_5'], color='#ff7f0e', linestyle='--', linewidth=1.5, label='SMA-5')
-            if 'SMA_20' in df.columns and not df['SMA_20'].isna().all():
-                ax_price.plot(df['timestamp'], df['SMA_20'], color='#2ca02c', linestyle='-.', linewidth=1.5, label='SMA-20')
-            ax_price.legend(loc='upper left', fontsize=9)
-            
-            if 'RSI' in df.columns and not df['RSI'].isna().all():
-                _setup_rsi_axis(ax_lower, df)
+            elif chart_type == "macd":
+                fig, (ax_price, ax_macd) = plt.subplots(
+                    2, 1, figsize=(8.6, 5.8), sharex=True, gridspec_kw={'height_ratios': [2.1, 1.0], 'hspace': 0.28}
+                )
+                _setup_price_axis(ax_price, df, ylabel, unit)
+                _place_top_legend(ax_price, ncol=1)
+                if 'MACD' in df.columns and 'MACD_Signal' in df.columns and not df['MACD'].isna().all():
+                    _style_axis(ax_macd)
+                    ax_macd.plot(df['timestamp'], df['MACD'], color=CHART_PALETTE["ink"], linewidth=1.6, label='MACD', zorder=4)
+                    ax_macd.plot(
+                        df['timestamp'],
+                        df['MACD_Signal'],
+                        color=CHART_PALETTE["amber"],
+                        linewidth=1.5,
+                        linestyle='--',
+                        label='Tín hiệu',
+                        zorder=4,
+                    )
+                    macd_hist = df['MACD'] - df['MACD_Signal']
+                    colors = [CHART_PALETTE["bull"] if val >= 0 else CHART_PALETTE["bear"] for val in macd_hist]
+                    ax_macd.bar(df['timestamp'], macd_hist, color=colors, alpha=0.55, label='Histogram', width=bar_width, zorder=3)
+                    ax_macd.axhline(0, color=CHART_PALETTE["muted"], linestyle='-', linewidth=0.9, zorder=2)
+                    ax_macd.set_ylabel("MACD", fontsize=10.5, fontweight="bold", color=CHART_PALETTE["ink"], labelpad=8)
+                    _place_top_legend(ax_macd, ncol=3)
+                else:
+                    _render_empty_subpanel(ax_macd, "MACD", "Chưa có dữ liệu MACD cho mã này")
+                ax_bottom = ax_macd
+
+            elif chart_type == "volume":
+                fig, (ax_price, ax_vol) = plt.subplots(
+                    2, 1, figsize=(8.6, 5.6), sharex=True, gridspec_kw={'height_ratios': [2.1, 1.0], 'hspace': 0.28}
+                )
+                _setup_price_axis(ax_price, df, ylabel, unit)
+                _place_top_legend(ax_price, ncol=1)
+                if 'volume' in df.columns and not df['volume'].isna().all():
+                    _style_axis(ax_vol)
+                    ax_vol.bar(
+                        df['timestamp'], df['volume'], color=CHART_PALETTE["teal"], alpha=0.65, width=bar_width, label='Khối lượng'
+                    )
+                    ax_vol.set_ylabel("Khối lượng", fontsize=10.5, fontweight="bold", color=CHART_PALETTE["ink"], labelpad=8)
+                    ax_vol.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _pos: f"{x:,.0f}"))
+                    _place_top_legend(ax_vol, ncol=1)
+                else:
+                    _render_empty_subpanel(ax_vol, "Khối lượng", "Chưa có dữ liệu khối lượng cho mã này")
+                ax_bottom = ax_vol
+
+            elif chart_type == "price_sma":
+                fig, ax = plt.subplots(figsize=(8.6, 4.6))
+                _setup_price_axis(ax, df, ylabel, unit)
+                if 'SMA_5' in df.columns and not df['SMA_5'].isna().all():
+                    ax.plot(df['timestamp'], df['SMA_5'], color=CHART_PALETTE["amber"], linestyle='--', linewidth=1.6, label='SMA-5', zorder=3)
+                if 'SMA_20' in df.columns and not df['SMA_20'].isna().all():
+                    ax.plot(df['timestamp'], df['SMA_20'], color=CHART_PALETTE["teal"], linestyle='-.', linewidth=1.6, label='SMA-20', zorder=3)
+                _place_top_legend(ax, ncol=3)
+                ax_bottom = ax
+
             else:
-                ax_lower.bar(df['timestamp'], df['volume'], color='#7f7f7f', alpha=0.6, label='Volume')
-                ax_lower.set_ylabel("Volume", fontsize=10)
-                ax_lower.grid(True, linestyle='--', alpha=0.5)
-                ax_lower.legend(loc='upper left', fontsize=8)
-            ax_lower.set_xlabel("Time", fontsize=10)
+                fig, (ax_price, ax_lower) = plt.subplots(
+                    2, 1, figsize=(8.6, 5.8), sharex=True, gridspec_kw={'height_ratios': [2.1, 1.0], 'hspace': 0.28}
+                )
+                _setup_price_axis(ax_price, df, ylabel, unit)
+                if 'SMA_5' in df.columns and not df['SMA_5'].isna().all():
+                    ax_price.plot(df['timestamp'], df['SMA_5'], color=CHART_PALETTE["amber"], linestyle='--', linewidth=1.6, label='SMA-5', zorder=3)
+                if 'SMA_20' in df.columns and not df['SMA_20'].isna().all():
+                    ax_price.plot(df['timestamp'], df['SMA_20'], color=CHART_PALETTE["teal"], linestyle='-.', linewidth=1.6, label='SMA-20', zorder=3)
+                _place_top_legend(ax_price, ncol=3)
 
-        fig.autofmt_xdate(rotation=15)
-        fig.tight_layout()
-        fig.savefig(target_path, dpi=120)
-        return f"Rendered {chart_type} chart successfully at '{target_path}'."
-        
+                if 'RSI' in df.columns and not df['RSI'].isna().all():
+                    _setup_rsi_axis(ax_lower, df)
+                elif 'volume' in df.columns and not df['volume'].isna().all():
+                    _style_axis(ax_lower)
+                    ax_lower.bar(
+                        df['timestamp'], df['volume'], color=CHART_PALETTE["teal"], alpha=0.65, width=bar_width, label='Khối lượng'
+                    )
+                    ax_lower.set_ylabel("Khối lượng", fontsize=10.5, fontweight="bold", color=CHART_PALETTE["ink"], labelpad=8)
+                    ax_lower.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _pos: f"{x:,.0f}"))
+                    _place_top_legend(ax_lower, ncol=1)
+                else:
+                    _render_empty_subpanel(ax_lower, "Chỉ báo", "Chưa có dữ liệu chỉ báo bổ sung")
+                ax_bottom = ax_lower
+
+            _format_date_axis(ax_bottom)
+            ax_bottom.set_xlabel("Thời gian", fontsize=10.0, color=CHART_PALETTE["muted"], labelpad=6)
+
+            fig.suptitle(chart_title, x=0.08, y=0.99, ha="left", fontsize=13.5, fontweight="bold", color=CHART_PALETTE["ink"])
+            fig.text(0.08, 0.925, subtitle, ha="left", fontsize=10.0, color=CHART_PALETTE["muted"])
+            fig.subplots_adjust(top=0.835, bottom=0.11, left=0.12, right=0.96)
+            fig.savefig(target_path, dpi=180, bbox_inches="tight", pad_inches=0.22)
+            return f"Rendered {chart_type} chart successfully at '{target_path}'."
+
     except Exception as e:
         logger.error(f"Failed to render chart for {ticker}: {e}")
         return f"Error during chart rendering: {e}"
