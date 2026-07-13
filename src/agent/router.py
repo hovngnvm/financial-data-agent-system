@@ -10,12 +10,13 @@ logger = get_logger(__name__)
 
 # Known ticker symbols for fast regex matching
 TICKER_REGEX = re.compile(
-    r"\b(BTC|ETH|HPG|SSI|VND|FPT|VIC|VNM|MWG|VCB|MBB|TCB|ACB|STB|VPB|VHM|VRE|GAS|MSN|PLX|SAB|BID|CTG|POW|GVR|SHB|EIB|TPB|KDH|KBC|DGC|VHC|PVD|PVS|HSG|NKG)\b",
+    r"\b(BTCUSDT|ETHUSDT|BTC|ETH|HPG|SSI|VND|FPT|VIC|VNM|MWG|VCB|MBB|TCB|ACB|STB|VPB|VHM|VRE|GAS|MSN|PLX|SAB|BID|CTG|POW|GVR|SHB|EIB|TPB|KDH|KBC|DGC|VHC|PVD|PVS|HSG|NKG)\b",
     re.IGNORECASE
 )
+TICKER_ALIAS_MAP: dict[str, str] = {"BTCUSDT": "BTC", "ETHUSDT": "ETH"}
 
 # Conjunctions used to split compound queries into clauses
-SPLIT_CONJUNCTIONS_REGEX = re.compile(r"\s*(?:và|đồng thời|cùng với)\s*", re.IGNORECASE)
+SPLIT_CONJUNCTIONS_REGEX = re.compile(r"(?:,\s*|\s+)(?:và|đồng thời|cùng với)\s+", re.IGNORECASE)
 
 # Sample utterances used to build intent centroids
 INTENT_UTTERANCES: dict[str, list[str]] = {
@@ -82,7 +83,10 @@ class SemanticVectorRouter:
     def extract_ticker(self, text: str) -> str:
         """Extract the first matching ticker symbol in uppercase, or return UNKNOWN."""
         match = TICKER_REGEX.search(text)
-        return match.group(1).upper() if match else "UNKNOWN"
+        if not match:
+            return "UNKNOWN"
+        raw = match.group(1).upper()
+        return TICKER_ALIAS_MAP.get(raw, raw)
 
     def detect_chart_mode(self, text: str) -> str:
         """Infer the chart mode from keywords in the query."""
@@ -133,21 +137,18 @@ class SemanticVectorRouter:
         if not detected_intents or max_overall_score < (active_threshold - ROUTER_FALLBACK_MARGIN):
             return None
 
-        if "CHITCHAT" in detected_intents:
-            if target_ticker == "UNKNOWN" and any(
-                scores.get("CHITCHAT", 0.0) >= max(scores.get("FETCH_PRICE", 0.0), scores.get("FETCH_NEWS", 0.0))
-                for scores in all_clause_scores
-            ):
-                detected_intents = {"CHITCHAT"}
-            elif len(detected_intents) > 1:
-                detected_intents.remove("CHITCHAT")
+        if "CHITCHAT" in detected_intents and len(detected_intents) > 1:
+            detected_intents.remove("CHITCHAT")
 
         is_chitchat = "CHITCHAT" in detected_intents and len(detected_intents) == 1
         has_chart = "RENDER_CHART" in detected_intents
         chart_mode = self.detect_chart_mode(query) if has_chart else None
 
-        if has_chart and not any(i in detected_intents for i in ["FETCH_PRICE", "FETCH_INDICATOR"]):
-            detected_intents.add("FETCH_INDICATOR" if chart_mode in ["rsi", "macd", "price_sma"] else "FETCH_PRICE")
+        if has_chart:
+            if chart_mode != "volume":
+                detected_intents.add("FETCH_INDICATOR")
+            elif not any(i in detected_intents for i in ["FETCH_PRICE", "FETCH_INDICATOR"]):
+                detected_intents.add("FETCH_PRICE")
 
         # Fall back to the LLM when asset data is requested without a recognized ticker
         if detected_intents & {"FETCH_PRICE", "FETCH_INDICATOR", "RENDER_CHART"} and target_ticker == "UNKNOWN":

@@ -6,7 +6,6 @@ from src.agent.state import AgentState, ChartMode, Intent
 from src.config import settings
 from src.agent.prompts import SUPERVISOR_MULTI_INTENT_ROUTER_PROMPT
 from src.agent.router import semantic_router
-from src.agent.callbacks import get_langfuse_handler
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -54,13 +53,10 @@ async def node_driver(state: AgentState) -> dict[str, Any]:
         logger.warning(f"Semantic router fast-path evaluation error: {e}. Falling back to LLM.")
 
     llm = get_driver_llm()
-    handler = get_langfuse_handler()
-    call_config = {"callbacks": [handler]} if handler else {}
     
     try:
         parsed: MultiIntentRoutePlan = await llm.ainvoke(
-            f"{SUPERVISOR_MULTI_INTENT_ROUTER_PROMPT}\n\nUser Question: {user_msg}",
-            config=call_config
+            f"{SUPERVISOR_MULTI_INTENT_ROUTER_PROMPT}\n\nUser Question: {user_msg}"
         )
         intents = parsed.activated_intents if parsed and parsed.activated_intents else ["CHITCHAT"]
         target = parsed.target.upper() if parsed and parsed.target else "UNKNOWN"

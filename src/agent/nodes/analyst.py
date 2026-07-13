@@ -8,7 +8,6 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from src.agent.state import AgentState
 from src.config import settings
-from src.agent.callbacks import get_langfuse_handler
 from src.utils.logger import get_logger
 from src.agent.prompts import ANALYST_CHITCHAT_PROMPT, ANALYST_INVESTMENT_PROMPT, ANALYST_MACRO_NEWS_PROMPT
 
@@ -145,16 +144,13 @@ async def node_final_analyst(state: AgentState) -> dict[str, Any]:
                 f"{history_transcript}"
             )
     
-    handler = get_langfuse_handler()
-    call_config = {"callbacks": [handler]} if handler else {}
-
     call_messages = [
         SystemMessage(content=system_prompt),
         HumanMessage(content=prompt_payload)
     ]
     try:
         llm_analyst = get_analyst_llm(selected_provider)
-        raw_response = await llm_analyst.ainvoke(call_messages, config=call_config)
+        raw_response = await llm_analyst.ainvoke(call_messages)
         final_response = raw_response.content if hasattr(raw_response, "content") else str(raw_response)
     except Exception as e:
         logger.error(f"Analyst provider '{selected_provider}' failed: {e}")
