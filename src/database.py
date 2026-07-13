@@ -54,7 +54,7 @@ class DatabaseManager:
         client = self.client
         client.command("""
             CREATE TABLE IF NOT EXISTS prices (
-                timestamp DateTime,
+                timestamp DateTime64(6),
                 symbol LowCardinality(String),
                 price Float64,
                 volume Float64,

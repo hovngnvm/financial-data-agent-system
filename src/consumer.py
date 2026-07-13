@@ -47,7 +47,7 @@ class PriceCacheManager:
         history_df = await loop.run_in_executor(
             None,
             lambda: db_manager.client.query_df(
-                f"SELECT timestamp, symbol, price, volume FROM {settings.table_prices} WHERE symbol = %(symbol)s ORDER BY timestamp DESC LIMIT %(limit)s",
+                f"SELECT timestamp, symbol, price, volume FROM {settings.table_prices} FINAL WHERE symbol = %(symbol)s ORDER BY timestamp DESC LIMIT %(limit)s",
                 parameters={"symbol": symbol, "limit": PRICE_WINDOW_SIZE}
             )
         )
@@ -65,44 +65,52 @@ class PriceCacheManager:
             })
         return records
 
-    async def get_and_update_window(self, symbol: str, new_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """
-        Gets sliding window of prices for a symbol, updates it with new records,
-        trims to PRICE_WINDOW_SIZE, and returns the full window.
-        """
+    async def _redis_sync_window(
+        self, symbol: str, records: list[dict[str, Any]] | None = None
+    ) -> list[dict[str, Any]] | None:
+        key = f"prices:window:{symbol}"
+        try:
+            to_add = records
+            if to_add is None:
+                to_add = await self._load_from_clickhouse(symbol) if await self.redis.zcard(key) == 0 else []
+            for record in to_add:
+                score = datetime.strptime(record["timestamp"], "%Y-%m-%d %H:%M:%S.%f").timestamp()
+                await self.redis.zadd(key, {json.dumps(record): score})
+            if to_add:
+                await self.redis.zremrangebyrank(key, 0, -(PRICE_WINDOW_SIZE + 1))
+            cached_raw = await self.redis.zrange(key, 0, -1)
+            return [json.loads(x.decode("utf-8")) for x in cached_raw]
+        except Exception as e:
+            logger.warning(f"Redis error: {e}. Falling back to in-memory caching.")
+            self.use_redis = False
+            return None
+
+    async def get_history_window(self, symbol: str) -> list[dict[str, Any]]:
+        """Return the cached 30-bar history window without truncating incoming batches."""
         await self._check_redis()
-
         if self.use_redis:
-            try:
-                count = await self.redis.zcard(f"prices:window:{symbol}")
-                if count == 0:
-                    history = await self._load_from_clickhouse(symbol)
-                    if history:
-                        for record in history:
-                            score = datetime.strptime(record["timestamp"], "%Y-%m-%d %H:%M:%S.%f").timestamp()
-                            await self.redis.zadd(f"prices:window:{symbol}", {json.dumps(record): score})
-                
-                for record in new_records:
-                    score = datetime.strptime(record["timestamp"], "%Y-%m-%d %H:%M:%S.%f").timestamp()
-                    await self.redis.zadd(f"prices:window:{symbol}", {json.dumps(record): score})
-                
-                await self.redis.zremrangebyrank(f"prices:window:{symbol}", 0, -(PRICE_WINDOW_SIZE + 1))
-                cached_raw = await self.redis.zrange(f"prices:window:{symbol}", 0, -1)
-                return [json.loads(x.decode('utf-8')) for x in cached_raw]
-            except Exception as e:
-                logger.warning(f"Redis error: {e}. Falling back to in-memory caching.")
-                self.use_redis = False
-
+            cached = await self._redis_sync_window(symbol)
+            if cached is not None:
+                return cached
         if symbol not in self._in_memory_cache:
-            history = await self._load_from_clickhouse(symbol)
-            self._in_memory_cache[symbol] = history
+            self._in_memory_cache[symbol] = (await self._load_from_clickhouse(symbol))[-PRICE_WINDOW_SIZE:]
+        return list(self._in_memory_cache[symbol])
 
+    async def update_window(self, symbol: str, new_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Append new records to the rolling window and trim it to PRICE_WINDOW_SIZE."""
+        await self._check_redis()
+        if self.use_redis:
+            cached = await self._redis_sync_window(symbol, new_records)
+            if cached is not None:
+                return cached
+        if symbol not in self._in_memory_cache:
+            self._in_memory_cache[symbol] = await self._load_from_clickhouse(symbol)
         self._in_memory_cache[symbol].extend(new_records)
         self._in_memory_cache[symbol].sort(key=lambda x: x["timestamp"])
         self._in_memory_cache[symbol] = list(
             {r["timestamp"]: r for r in self._in_memory_cache[symbol]}.values()
         )[-PRICE_WINDOW_SIZE:]
-        return self._in_memory_cache[symbol]
+        return list(self._in_memory_cache[symbol])
 
 price_cache = PriceCacheManager()
 
@@ -161,25 +169,28 @@ async def process_market_batch(messages: list[Any], producer: AIOKafkaProducer) 
     
     try:
         for symbol, new_sym_records in grouped_new_records.items():
-            window_records = await price_cache.get_and_update_window(symbol, new_sym_records)
-            if not window_records:
-                continue
-                
-            combined_df = pd.DataFrame(window_records)
+            history_records = await price_cache.get_history_window(symbol)
+            combined_rows = [{**r, "_is_new": False} for r in history_records] + [
+                {**r, "_is_new": True} for r in new_sym_records
+            ]
+            combined_df = pd.DataFrame(combined_rows)
             cols_to_drop = [c for c in ['sma_5', 'sma_20', 'rsi', 'macd', 'macd_signal', 'SMA_5', 'SMA_20', 'RSI', 'MACD', 'MACD_Signal'] if c in combined_df.columns]
             combined_df = combined_df.drop(columns=cols_to_drop)
-                
+
             calculated_df = tool_calculate_technical_indicators(combined_df)
-            new_calculated_rows = calculated_df.tail(len(new_sym_records))
+            new_calculated_rows = calculated_df[calculated_df["_is_new"]].drop(columns=["_is_new"])
             enriched_records.append(new_calculated_rows)
-            
+
         if enriched_records:
             final_df = pd.concat(enriched_records, ignore_index=True)
-            db_manager.ingest_df(
-                dataframe=final_df, 
-                table_name=settings.table_prices, 
-                mode="append"
+            await asyncio.to_thread(
+                db_manager.ingest_df,
+                dataframe=final_df,
+                table_name=settings.table_prices,
+                mode="append",
             )
+            for symbol, new_sym_records in grouped_new_records.items():
+                await price_cache.update_window(symbol, new_sym_records)
             logger.info(f"Enriched and stored {len(final_df)} records to ClickHouse.")
     except Exception as e:
         logger.error(f"Market consumer enrichment processing failed: {e}")
@@ -231,7 +242,7 @@ async def process_news_batch(messages: list[Any], producer: AIOKafkaProducer) ->
         
     if all_structured_chunks:
         try:
-            vector_db_manager.ingest_data(chunks_data=all_structured_chunks)
+            await asyncio.to_thread(vector_db_manager.ingest_data, chunks_data=all_structured_chunks)
             logger.info(f"Chunked and stored {len(all_structured_chunks)} news blocks to Qdrant.")
         except Exception as e:
             logger.error(f"News consumer Qdrant storage failure: {e}")
@@ -258,15 +269,28 @@ async def _run_consumer_loop(
         while True:
             try:
                 result = await consumer.getmany(timeout_ms=DEFAULT_BATCH_TIMEOUT_MS, max_records=max_records)
-                if not result:
-                    continue
-                for tp, msgs in result.items():
-                    if msgs:
-                        await batch_handler(msgs, producer)
-                        await consumer.commit({tp: msgs[-1].offset + 1})
             except Exception as e:
-                logger.error(f"Error in {consumer_name} loop (Commit rejected): {e}")
+                logger.error(f"Error polling {consumer_name}: {e}")
                 await asyncio.sleep(RETRY_BACKOFF_SECONDS)
+                continue
+
+            if not result:
+                continue
+
+            items = list(result.items())
+            for idx, (tp, msgs) in enumerate(items):
+                if not msgs:
+                    continue
+                try:
+                    await batch_handler(msgs, producer)
+                    await consumer.commit({tp: msgs[-1].offset + 1})
+                except Exception as e:
+                    logger.error(f"Error in {consumer_name} loop (Commit rejected): {e}")
+                    for rem_tp, rem_msgs in items[idx:]:
+                        if rem_msgs:
+                            consumer.seek(rem_tp, rem_msgs[0].offset)
+                    await asyncio.sleep(RETRY_BACKOFF_SECONDS)
+                    break
     finally:
         await consumer.stop()
 
