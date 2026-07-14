@@ -14,7 +14,7 @@ from telegram.ext import (
     ContextTypes
 )
 from langchain_core.messages import HumanMessage
-from src.agent.callbacks import get_langfuse_handler
+from src.agent.callbacks import get_langfuse_handler, flush_langfuse_handler
 from src.config import settings
 from src.utils.logger import get_logger
 from src.agent.graph import app, redis_checkpointer
@@ -264,11 +264,7 @@ async def process_agent_workflow(user_message: str, chat_id: int) -> tuple[str, 
 
     final_state = await app.ainvoke(inputs, config=config)
 
-    if handler and hasattr(handler, "langfuse") and handler.langfuse:
-        try:
-            handler.langfuse.flush()
-        except Exception:
-            pass
+    flush_langfuse_handler(handler)
 
     chart_path = final_state.get("chart_file_path") if final_state else None
 

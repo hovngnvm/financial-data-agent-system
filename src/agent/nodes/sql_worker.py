@@ -18,7 +18,11 @@ async def node_sql_worker(state: AgentState) -> dict[str, Any]:
         return {"sql_data_output": []}
 
     intents = state.get("activated_intents", [])
-    fetch_tool = tool_get_ticker_indicators if "FETCH_INDICATOR" in intents else tool_get_ticker_prices
+    needs_indicators = (
+        "FETCH_INDICATOR" in intents
+        or ("RENDER_CHART" in intents and state.get("chart_mode") != "volume")
+    )
+    fetch_tool = tool_get_ticker_indicators if needs_indicators else tool_get_ticker_prices
     limit = settings.default_prices_limit
 
     for attempt in range(MAX_SQL_RETRY_ATTEMPTS + 1):

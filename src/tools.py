@@ -26,12 +26,21 @@ MACD_SIGNAL_SPAN: int = 9
 
 logger = get_logger(__name__)
 
+CRYPTO_TICKER_ALIASES: dict[str, tuple[str, ...]] = {
+    "BTC": ("BTC", "BTCUSDT"),
+    "BTCUSDT": ("BTC", "BTCUSDT"),
+    "ETH": ("ETH", "ETHUSDT"),
+    "ETHUSDT": ("ETH", "ETHUSDT"),
+}
+
 
 def _query_ticker_data(ticker: str, columns: str, limit: int) -> tuple[list[dict[str, Any]], str | None]:
     try:
+        upper_ticker = ticker.upper().strip()
+        symbols = CRYPTO_TICKER_ALIASES.get(upper_ticker, (upper_ticker,))
         df = db_manager.client.query_df(
-            f"SELECT {columns} FROM {settings.table_prices} WHERE upper(symbol) = upper(%(symbol)s) ORDER BY timestamp DESC LIMIT %(limit)s",
-            parameters={"symbol": ticker, "limit": limit}
+            f"SELECT {columns} FROM {settings.table_prices} FINAL WHERE upper(symbol) IN %(symbols)s ORDER BY timestamp DESC LIMIT %(limit)s",
+            parameters={"symbols": symbols, "limit": limit},
         )
         if df.empty:
             return [], None
@@ -446,13 +455,17 @@ def tool_calculate_technical_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df['SMA_20'] = df.groupby('symbol')['price'].transform(lambda x: x.rolling(SMA_SLOW_PERIOD, min_periods=1).mean())
     
     def calc_rsi(series: pd.Series) -> pd.Series:
-        if len(series) < RSI_PERIOD: 
+        if len(series) < RSI_PERIOD:
             return pd.Series(50.0, index=series.index)
         delta = series.diff()
-        gain = (delta.where(delta > 0, 0)).rolling(RSI_PERIOD, min_periods=1).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(RSI_PERIOD, min_periods=1).mean()
-        rs = gain / (loss + 1e-9)
-        return 100 - (100 / (1 + rs))
+        gain = delta.clip(lower=0.0).rolling(RSI_PERIOD, min_periods=1).mean()
+        loss = (-delta.clip(upper=0.0)).rolling(RSI_PERIOD, min_periods=1).mean()
+        rs = gain / loss.replace(0.0, float("nan"))
+        rsi = 100.0 - (100.0 / (1.0 + rs))
+        rsi = rsi.where(loss != 0.0, 100.0)
+        rsi = rsi.where(~((gain == 0.0) & (loss == 0.0)), 50.0)
+        rsi.iloc[0] = 50.0
+        return rsi
 
     df['RSI'] = df.groupby('symbol')['price'].transform(calc_rsi)
     
