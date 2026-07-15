@@ -10,7 +10,7 @@ The system processes multi-intent queries through `@FinAgent_Bot` on Telegram, d
 
 ![FinAgent Telegram bot and LangGraph execution console](docs/images/finagent_bot_console.png)
 
-*Composite showcase combining the `@FinAgent_Bot` Telegram client (`src/telegram_bot.py`) with the separate LangGraph and Langfuse (`:3000`) execution trace.*
+*Composite view combining the `@FinAgent_Bot` Telegram client (`src/telegram_bot.py`) with the separate LangGraph and Langfuse (`:3000`) execution trace.*
 
 ### Technical MACD indicator chart
 
@@ -27,15 +27,15 @@ Sanitized Input Query
   ▼  Semantic Vector Router (score >= 0.55 fast-path match)
 Detected Intent: MULTI_INTENT (FETCH_PRICE + RENDER_CHART + FETCH_NEWS)
   │
-  ├─► SQL Worker: Queries ClickHouse ReplacingMergeTree for 30-bar prices and SMAs
+  ├─► SQL Worker: Queries ClickHouse ReplacingMergeTree for 30-bar prices and technical indicators
   ├─► RAG Worker: Runs Qdrant hybrid search and BGE reranking over financial news
   │
   ▼  Join Barrier Node (State synchronization)
 Prefetched Data reused by Chart Worker
   │
-  ├─► Chart Worker: Renders 2-panel chart (Price + SMA + Bollinger + RSI + MACD)
+  ├─► Chart Worker: Renders 2-panel Matplotlib chart (Price + SMA-5/20 + RSI/Volume, or dedicated MACD/RSI/Volume modes)
   │
-  ▼  Final Analyst Node (Local Ollama / Cloud LLM failover, trim_messages 800 tokens)
+  ▼  Final Analyst Node (Configured Local Ollama or Cloud LLM provider, trim_messages 800 tokens)
 Telegram Bot Delivery: Formatted Vietnamese market report + attached chart image
   │
   ▼  Langfuse Observability (:3000)
@@ -71,14 +71,14 @@ flowchart TD
     end
 
     subgraph SpecialistWorkers [Parallel Specialist Workers & Barrier]
-        sql_worker["SQL Analyst Specialist<br/>(ClickHouse Semantic Layer NL2SQL)"]:::agent
+        sql_worker["SQL Analyst Specialist<br/>(Parameterized ClickHouse SQL Queries)"]:::agent
         rag_worker["RAG Knowledge Specialist<br/>(Parent-Child Chunking & BGE Reranker v2)"]:::agent
         join_barrier["Fan-In Barrier Node<br/>(Multi-Branch State Synchronization)"]:::barrier
-        chart_worker["Financial Visualization Worker<br/>(Vectorized mplfinance Candlestick Charts)"]:::chart
+        chart_worker["Financial Visualization Worker<br/>(Headless Matplotlib Line & Indicator Charts)"]:::chart
     end
 
     subgraph SynthesisObservability [Synthesis Core & Telemetry]
-        final_analyst["Final Financial Analyst<br/>(trim_messages 800 Tokens | Dual Provider Failover)"]:::synthesis
+        final_analyst["Final Financial Analyst<br/>(trim_messages 800 Tokens | Multi-Provider Selector)"]:::synthesis
         redis_checkpoint[("Async Redis Checkpointer<br/>(Session Memory & Conversation State)")]:::redis
         langfuse_telemetry["Langfuse Telemetry Platform<br/>(Real-Time Tracing, Latency & Token Budget)"]:::telemetry
     end
@@ -105,7 +105,7 @@ flowchart TD
     llm_router -->|Direct Chat Route| final_analyst
 
     %% Specialist Worker Execution & Storage Access
-    sql_worker <-->|Execute Semantic SQL| clickhouse_olap
+    sql_worker <-->|Execute Parameterized SQL| clickhouse_olap
     rag_worker <-->|Hybrid Search & Rerank| qdrant_db
     sql_worker -->|Price & Indicator Data| join_barrier
     rag_worker -->|Contextual News Chunks| join_barrier
@@ -149,7 +149,7 @@ flowchart TD
 * Agent framework: ![LangGraph](https://img.shields.io/badge/LangGraph-v0.2+-orange?style=flat) + ![LangChain](https://img.shields.io/badge/LangChain-v0.2+-green?style=flat)
 * LLM providers: ![DeepSeek](https://img.shields.io/badge/DeepSeek-V3-4D6BFE?style=flat) + ![Groq](https://img.shields.io/badge/Groq-Llama--3.3--70B-F55036?style=flat)
 * User interface: ![Telegram](https://img.shields.io/badge/Telegram%20Bot-python--telegram--bot-2CA5E0?style=flat&logo=telegram&logoColor=white)
-* Observability: ![Langfuse](https://img.shields.io/badge/Langfuse-Telemetry%20%26%20Costs-000000?style=flat&logo=langfuse&logoColor=white)
+* Observability: ![Langfuse](https://img.shields.io/badge/Langfuse-Telemetry%20%26%20Costs-000000?style=flat&logo=langfuse&logoColor=white) (`langfuse>=2.30.0,<3.0.0` pinned to match `langfuse:2`)
 * Runtime and containers: ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white) + ![Pydantic](https://img.shields.io/badge/Pydantic-v2.10-E92063?style=flat&logo=pydantic&logoColor=white) + ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)
 
 ## Multi-agent routing and intent decision matrix
@@ -165,7 +165,7 @@ The supervisor routes queries by comparing query embeddings against precomputed 
 | `CHITCHAT` / `AMBIGUOUS` | *"Xin chào bạn, hôm nay thời tiết thế nào?"* | Centroid match or LLM fallback (`qwen2.5-coder:1.5b`) | Analyst Worker | Direct response with Redis session checkpointer |
 
 * Queries with cosine similarity above `SEMANTIC_ROUTER_THRESHOLD` (0.55) route directly to worker nodes without LLM inference (< 10ms).
-* For multi-clause queries, secondary intents within `ROUTER_SECONDARY_DELTA` (0.06) of the top score run in parallel.
+* For multi-clause queries, clause splitting enforces word-boundary spacing around conjunctions (`và`, `đồng thời`, `cùng với`) so words like `vàng` or `vào` are not split mid-word, `CHITCHAT` is removed whenever any financial intent is also detected, and secondary intents within `ROUTER_SECONDARY_DELTA` (0.06) of the top score run in parallel.
 * Queries scoring within `ROUTER_FALLBACK_MARGIN` (0.10) below the threshold route to `qwen2.5-coder:1.5b-instruct` for intent classification.
 * If a price or charting intent is detected without a valid ticker (`target_ticker == "UNKNOWN"`), the router falls back to the LLM to identify the asset.
 
@@ -209,27 +209,27 @@ The `ChartAgent` module renders charts using Matplotlib with session-isolated fi
 
 | Chart Mode | Panel Layout | Visual Indicators Included | Primary Use Case |
 | :--- | :---: | :--- | :--- |
-| `comprehensive` | 2-Panel Vertical | Top: Price Candles + SMA-5/20 + Bollinger Bands<br>Bottom: MACD Histogram & Signal Line | Market momentum and trend analysis |
+| `comprehensive` | 2-Panel Vertical | Top: Price line + SMA-5/20<br>Bottom: 14-period RSI (falls back to Volume if RSI is unavailable) | Market momentum and trend analysis |
 | `price_sma` | 1-Panel Single | Close Prices + 5-day & 20-day Simple Moving Averages | Trend direction and moving average crosses |
 | `rsi` | 2-Panel Vertical | Top: Price line<br>Bottom: 14-period RSI with 70 Overbought & 30 Oversold thresholds | Mean reversion and overbought/oversold levels |
 | `macd` | 2-Panel Vertical | Top: Price line<br>Bottom: MACD Line, Signal Line, and Positive/Negative Momentum Bars | Momentum convergence and divergence |
 | `volume` | 2-Panel Vertical | Top: Price line<br>Bottom: Color-coded trading volume bars | Volume and breakout confirmation |
 
-* In multi-intent queries, `Chart Worker` reuses prices already retrieved by `SQL Worker` (`prefetched_data=state["sql_data_output"]`).
+* In multi-intent queries and `/analyze` commands, `SQL Worker` fetches prices and technical indicators whenever `RENDER_CHART` is active (except `volume` mode), and `Chart Worker` reuses that payload (`prefetched_data=state["sql_data_output"]`).
 * Charts are saved to temporary UUID paths (`data/exports/market_chart_{uuid}.png`) and deleted immediately after sending to avoid disk accumulation.
 
 ## Pipeline workflow
 
 ### 1. Ingestion producers
-* Binance WebSocket stream: Listens to live ETHUSDT and BTCUSDT trades and publishes formatted events to `finagent_bronze_market`.
-* vnstock polling stream: Polls Vietnamese stock quotes (SSI, VND, HPG, FPT) and publishes them to `finagent_bronze_market`.
-* RSS news stream: Fetches feeds from CafeF, Vietstock, and VnExpress every 15 seconds, filters duplicate URLs using an MD5 hash registry, and publishes new articles to `finagent_bronze_news`.
+* Binance WebSocket stream: Listens to live ETHUSDT and BTCUSDT trades, normalizes tickers to `ETH` and `BTC` at ingest, and publishes formatted events to `finagent_bronze_market`.
+* vnstock polling stream: Polls Vietnamese stock quotes for `TRACKED_STOCK_SYMBOLS` (`HPG`, `FPT`, `SSI`, `VND`, `MBB`, `TCB`) via `asyncio.to_thread`, normalizes KBS thousand-VND quotes to VND via `normalize_vnstock_price()`, and publishes events to `finagent_bronze_market`.
+* RSS news stream: Fetches feeds from CafeF, Vietstock, and VnExpress via `asyncio.to_thread` with a 10-second HTTP timeout every 15 seconds, filters duplicate URLs using an MD5 hash registry, and publishes new articles to `finagent_bronze_news`.
 
 ### 2. Stream processing and caching
-* Delivery guarantees: Kafka auto-commits are disabled (`enable_auto_commit=False`). Offsets are committed only after records are written to ClickHouse.
+* Delivery guarantees: Kafka auto-commits are disabled (`enable_auto_commit=False`). Offsets are committed only after records are written to ClickHouse; if batch handling fails, the consumer calls `consumer.seek()` to rewind the failed and remaining partition offsets before retry so no records are skipped.
 * Dead letter queue: Malformed records and schema errors are sent to `finagent_market_dlq` and `finagent_news_dlq`.
-* Sliding window cache: `PriceCacheManager` stores the last 30 prices per symbol in Redis sorted sets, falling back to an in-memory dictionary if Redis is unavailable. On a cache miss, the consumer queries ClickHouse once to seed the window.
-* Indicator calculation: Recalculates SMA-5, SMA-20, RSI, and MACD over the 30-bar window and writes the enriched records in batches to ClickHouse.
+* Sliding window cache: `PriceCacheManager` reads the 30-bar history window first (seeding from ClickHouse with `FINAL` on cache miss, or falling back to memory), merges all incoming batch records flagged `_is_new=True` so batches larger than 30 records are written to ClickHouse in full before updating and trimming the Redis sorted set to 30 bars.
+* Indicator calculation: Recalculates SMA-5, SMA-20, RSI (`calc_rsi` returns neutral `50.0` for flat price series and opening bars, or `100.0` for pure-gain series), and MACD over the window, then writes enriched records to ClickHouse and Qdrant via `asyncio.to_thread`.
 
 ### 3. Vector database ingestion
 * Hierarchical chunking: Articles are split into ~120-token child chunks for embedding, while linking back to the ~500-token parent article.
@@ -276,10 +276,10 @@ flowchart TD
 * Security guard: Rejects inputs exceeding `MAX_INPUT_LENGTH` (1,000 characters) or matching common SQL injection and jailbreak patterns. Blocked requests route directly to the state purger.
 * Supervisor router: Uses `SemanticVectorRouter` with precomputed centroids, clause splitting, and an LLM fallback (`qwen2.5-coder:1.5b-instruct`) when symbols or intents are unclear.
 * Conditional fan-out: Dispatches independent queries to `SQL Worker` and `RAG Worker` concurrently, synchronizing them at the join barrier before chart rendering or final synthesis.
-* SQL worker: Runs parameterized queries against ClickHouse via `tool_get_ticker_prices` and `tool_get_ticker_indicators` using `asyncio.to_thread`.
+* SQL worker: Runs parameterized ClickHouse `FINAL` queries against `ReplacingMergeTree` via `tool_get_ticker_prices` and `tool_get_ticker_indicators` using `asyncio.to_thread`, resolving ticker aliases (`BTC`/`BTCUSDT`, `ETH`/`ETHUSDT`) in a single `WHERE upper(symbol) IN %(symbols)s` query.
 * RAG worker: Runs hybrid dense and sparse searches against Qdrant, reranks results with `bge-reranker-v2-m3`, and fetches the parent article text.
-* Chart worker: Renders candlestick and indicator charts in Matplotlib, reusing data prefetched by `SQL Worker` when available.
-* Analyst node: Combines ClickHouse metrics and news context into the final response. Trims chat history to 800 tokens (`trim_messages`) and wraps news text in `<untrusted_news_context>`. Supports local Ollama models and cloud APIs (OpenAI, Gemini, DeepSeek, Groq).
+* Chart worker: Renders line and technical indicator charts in Matplotlib, reusing price and indicator data prefetched by `SQL Worker` when available.
+* Analyst node: Combines ClickHouse metrics and news context into the final response. Trims chat history to 800 tokens (`trim_messages`) and wraps news text in `<untrusted_news_context>`. Supports selecting either local Ollama or a configured cloud API provider (OpenAI, Gemini, DeepSeek, Groq) per session via `/model`.
 * State purger: Clears per-turn state fields and removes messages beyond `MAX_HISTORY_MESSAGES` (20) in the checkpointer using `RemoveMessage`. Partitions Telegram responses exceeding 4,000 characters along newline boundaries with `split_telegram_message`.
 
 ## Project structure
@@ -318,13 +318,12 @@ financial-data-agent-system/
 │   ├── tools.py                       # SQL execution, hybrid vector retrieval, and chart rendering
 │   └── vector_db.py                   # Qdrant schema, hybrid indexing, and ingestion
 │
-├── tests/                             # Unit and evaluation test suite (64 tests)
+├── tests/                             # Unit and evaluation test suite (80 tests)
 │   ├── evaluate.py                    # RAG quality gate evaluation suite
 │   ├── seed_data.py                   # Test dataset initialization fixtures
 │   ├── test_chunking.py               # Chunking and markdown table tests
 │   ├── test_consumer.py               # Ingestion stream, DLQ, and cache manager tests
 │   ├── test_database.py               # ClickHouse query and schema tests
-│   ├── test_prompt_integrity.py       # Prompt contracts and node integrity tests
 │   ├── test_router.py                 # Semantic router and context trimming tests
 │   ├── test_security_guard.py         # Input validation and guardrail tests
 │   ├── test_telegram_integration.py   # Telegram lifecycle, checkpointer, and message splitting tests
@@ -349,8 +348,8 @@ Stores raw market prices and calculated technical indicators:
 
 | Column | Type | Nullable | Description |
 | :--- | :--- | :---: | :--- |
-| `timestamp` | `DateTime` | No | Timestamp of the price observation (UTC) |
-| `symbol` | `String` | No | Asset ticker symbol (e.g., `BTCUSDT`, `ETHUSDT`, `HPG`, `SSI`) |
+| `timestamp` | `DateTime64(6)` | No | Timestamp of the price observation with microsecond precision (UTC) |
+| `symbol` | `String` | No | Normalized asset ticker symbol (e.g., `BTC`, `ETH`, `HPG`, `SSI`; router and query layer also accept `BTCUSDT` and `ETHUSDT` aliases) |
 | `price` | `Float64` | No | Last trade / closing price |
 | `volume` | `Float64` | No | Executed trading volume |
 | `SMA_5` | `Nullable(Float64)` | Yes | 5-period Simple Moving Average |
@@ -359,7 +358,7 @@ Stores raw market prices and calculated technical indicators:
 | `MACD` | `Nullable(Float64)` | Yes | Moving Average Convergence Divergence line |
 | `MACD_Signal` | `Nullable(Float64)` | Yes | 9-period Exponential Moving Average signal line |
 
-* Engine: `ReplacingMergeTree()`
+* Engine: `ReplacingMergeTree()` (queried with `FINAL` in consumer and SQL tools)
 * Primary / sorting key: `(symbol, timestamp)`
 
 ### 2. Qdrant financial_reports collection
@@ -367,16 +366,13 @@ Stores article chunk embeddings, sparse tokens, and metadata payloads:
 
 | Vector / Payload Field | Type / Dimension | Indexing Strategy | Description |
 | :--- | :--- | :--- | :--- |
-| `dense` | `Vector(384)` | HNSW (Cosine Distance) | Dense semantic vector (`all-MiniLM-L6-v2`) |
-| `sparse` | `SparseVector` | Inverted Index (On-Disk) | Lexical token weights generated via `zlib.crc32` |
-| `parent_id` | `String (MD5/UUID)` | Keyword Match | Unique identifier linking child chunks to parent document |
-| `chunk_id` | `String / Integer` | Keyword Match | Child chunk sequence index within parent article |
-| `source` | `String` | Keyword Filter | News publisher (e.g., `CafeF`, `Vietstock`, `VnExpress`) |
-| `title` | `String` | Fulltext Search | Headline / Article title |
-| `url` | `String` | Exact Match | Canonical web URL of the original news story |
-| `published_at` | `String (ISO 8601)` | Datetime Filter | Article publication timestamp |
-| `content` | `String (~120 tokens)` | Stored Text | Child chunk text with markdown and tables preserved |
-| `parent_content` | `String (~500 tokens)` | Stored Context | Parent article context passed to Analyst LLM |
+| `""` (default vector) | `Vector(384)` | HNSW (Cosine Distance) | Dense semantic vector (`all-MiniLM-L6-v2`) |
+| `text-sparse` | `SparseVector` | Inverted Index (On-Disk) | Lexical token weights generated via `zlib.crc32` |
+| `text` | `String (~120 tokens)` | Stored Text | Child chunk text with markdown and tables preserved |
+| `parent_text` | `String (~500 tokens)` | Stored Context | Parent article context passed to Analyst LLM |
+| `source` | `String` | Keyword Filter | Article source identifier or publisher URL |
+| `timestamp` | `String (ISO 8601)` | Datetime Payload | Article publication timestamp |
+| `hierarchy` | `String` | Keyword Match | Chunk hierarchy identifier within the parent document |
 
 ## Environment configuration
 
@@ -432,7 +428,7 @@ Settings are defined in `src/config/settings.py` and loaded from `.env`:
 
 ## Observability with Langfuse
 
-Agent interactions, tool calls, and LLM steps are traced in Langfuse. The dashboard is available at `http://localhost:3000`.
+Agent interactions, tool calls, and LLM steps are traced in Langfuse (`requirements.txt` pins `langfuse>=2.30.0,<3.0.0` to match the `langfuse:2` container, and `src/agent/callbacks.py` uses `langfuse.callback.CallbackHandler` with an isolated per-turn handler and explicit `flush()` after each workflow run). The dashboard is available at `http://localhost:3000`.
 
 Monitored telemetry includes:
 * Trace hierarchy: `Telegram Input` -> `Security Guard` -> `Semantic Vector Router` -> specialist workers -> `Analyst Synthesis`.
@@ -472,11 +468,12 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 # Install required dependencies
 pip install -r requirements.txt
 
-# Run full pytest unit and integration test suite across all components
-PYTHONPATH=. pytest -v
+# Lint and run pytest unit/integration suite (matches .github/workflows/ci.yml on Python 3.12)
+flake8 src/ tests/ main.py conftest.py --count --select=E9,F63,F7,F82 --show-source --statistics
+pytest tests/ -v --ignore=tests/evaluate.py --ignore=tests/seed_data.py
 
 # Run the 3-Layer RAG Quality Gate Evaluation Suite
-PYTHONPATH=. python tests/evaluate.py
+python tests/evaluate.py
 ```
 
 ### 4. Run the stream pipeline (optional)
