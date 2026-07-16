@@ -6,8 +6,12 @@ import websockets
 import feedparser
 from aiokafka import AIOKafkaProducer
 
-from vnstock.core import setup_api_key
+import vnstock
 from vnstock import Quote
+
+setup_api_key = getattr(vnstock, "setup_api_key", None)
+if setup_api_key is None:
+    from vnstock.core import setup_api_key
 
 from src.config import settings
 from src.utils.logger import get_logger

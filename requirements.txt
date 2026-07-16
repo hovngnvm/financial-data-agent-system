@@ -1,3 +1,4 @@
+--extra-index-url https://vnstocks.com/api/packages
 langgraph>=0.2.0
 langgraph-checkpoint>=2.0.0
 langgraph-checkpoint-redis>=0.0.1
@@ -25,4 +26,4 @@ redis>=5.0.0
 websockets>=12.0
 feedparser>=6.0.0
 python-telegram-bot>=21.0
-vnstock>=4.0.6,<6.0.0
+vnstock==5.2.2
